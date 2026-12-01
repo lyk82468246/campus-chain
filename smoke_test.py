@@ -1,10 +1,12 @@
 """Exercise three real HTTP processes, including an offline node catching up."""
 import json
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlopen
@@ -26,7 +28,7 @@ def run():
         with tempfile.TemporaryDirectory() as folder:
             def start(index):
                 args = [sys.executable, "node.py", "--port", str(ports[index]),
-                        "--data", str(Path(folder) / f"node{index}.json"), "--sync-interval", "0.2"]
+                        "--data", str(Path(folder) / f"node{index}.sqlite3"), "--sync-interval", "0.2"]
                 for peer in urls:
                     if peer != urls[index]:
                         args += ["--peer", peer]
@@ -56,6 +58,26 @@ def run():
                     raise AssertionError("malformed transaction accepted")
                 except HTTPError as error:
                     assert error.code == 400
+                for endpoint, body in (("/mine", []), ("/mine", {"miner": None}),
+                                       ("/transactions", None), ("/receive-chain", {})):
+                    try:
+                        request(urls[0] + endpoint, body if body is not None else [])
+                        raise AssertionError("malformed request accepted")
+                    except HTTPError as error:
+                        assert error.code == 400
+                assert request(urls[0] + "/status")["height"] == 0
+                database = Path(folder) / "node0.sqlite3"
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    connection.execute("CREATE TRIGGER reject_insert BEFORE INSERT ON blocks WHEN NEW.height=1 BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END")
+                try:
+                    request(urls[0] + "/mine", {"miner": alice["address"]})
+                    raise AssertionError("failed database write reported as successful")
+                except HTTPError as error:
+                    assert error.code == 503
+                    assert json.loads(error.read())["error"] == "storage unavailable; chain was not updated"
+                assert request(urls[0] + "/status")["height"] == 0
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    connection.execute("DROP TRIGGER reject_insert")
                 request(urls[0] + "/mine", {"miner": alice["address"]})
                 request(urls[0] + "/transactions", sign_transaction(alice["private_key"], bob["address"], 12, 0))
                 assert all(len(request(url + "/pending")) == 1 for url in urls)
@@ -67,6 +89,9 @@ def run():
                 offline.wait(timeout=10)
                 request(urls[0] + "/mine", {"miner": alice["address"]})
                 start(2)
+                # Before reconnecting, the SQLite file must contain the pre-outage state.
+                with closing(sqlite3.connect(Path(folder) / "node2.sqlite3")) as connection:
+                    assert connection.execute("SELECT COUNT(*) FROM blocks").fetchone()[0] >= 3
                 deadline = time.monotonic() + 10
                 while request(urls[2] + "/status")["height"] < 3:
                     if time.monotonic() >= deadline:
@@ -75,7 +100,7 @@ def run():
                 assert not request(urls[2] + "/sync", {})["adopted"]
                 assert len({request(url + "/status")["tip"] for url in urls}) == 1
                 print(json.dumps({"result": "PASS", "nodes": 3, "height": 3,
-                                  "checks": ["explorer HTTP", "malformed transaction rejection", "broadcast", "signed transfer", "consistent state", "automatic offline sync", "manual sync"]}))
+                                  "checks": ["explorer HTTP", "malformed request rejection", "storage error HTTP 503", "broadcast", "signed transfer", "consistent state", "SQLite restart persistence", "automatic offline sync", "manual sync"]}))
             finally:
                 for process in processes:
                     if process.poll() is None:

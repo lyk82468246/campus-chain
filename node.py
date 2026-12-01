@@ -2,6 +2,8 @@
 import argparse
 import json
 import threading
+import sqlite3
+import logging
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
@@ -36,7 +38,10 @@ def serve(port, path, peers, sync_interval=3):
 
     def automatic_sync():
         while not stopping.wait(sync_interval):
-            synchronize()
+            try:
+                synchronize()
+            except (sqlite3.Error, OSError):
+                logging.exception("Automatic sync could not persist the chain; retrying next round")
 
     def broadcast(endpoint, value):
         for peer in peers:
@@ -109,6 +114,9 @@ def serve(port, path, peers, sync_interval=3):
                     self.reply({"error": "not found"}, 404)
             except (ValueError, KeyError, TypeError) as exc:
                 self.reply({"error": str(exc)}, 400)
+            except (sqlite3.Error, OSError):
+                logging.exception("Could not persist chain")
+                self.reply({"error": "storage unavailable; chain was not updated"}, 503)
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     worker = None
@@ -130,7 +138,7 @@ def serve(port, path, peers, sync_interval=3):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8001)
-    parser.add_argument("--data", default="data/node1.json")
+    parser.add_argument("--data", default="data/node1.sqlite3")
     parser.add_argument("--peer", action="append", default=[])
     parser.add_argument("--sync-interval", type=float, default=3,
                         help="seconds between automatic syncs; 0 disables")

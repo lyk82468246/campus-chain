@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from storage import SQLiteStore
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -99,9 +100,18 @@ class Chain:
     def __init__(self, path=None):
         self.lock = threading.RLock()
         self.path = Path(path) if path else None
-        self.blocks = json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else [copy.deepcopy(GENESIS)]
+        self.store = SQLiteStore(self.path) if self.path and self.path.suffix.lower() != ".json" else None
+        if self.store:
+            loaded = self.store.load()
+        elif self.path and self.path.exists():
+            loaded = json.loads(self.path.read_text(encoding="utf-8"))
+        else:
+            loaded = None
+        self.blocks = loaded if loaded is not None else [copy.deepcopy(GENESIS)]
         validate_chain(self.blocks)
         self.pending = []
+        if loaded is None:
+            self._persist(self.blocks)
 
     def snapshot(self):
         with self.lock:
@@ -127,7 +137,9 @@ class Chain:
             return digest(tx)
 
     def _persist(self, blocks):
-        if self.path:
+        if self.store:
+            self.store.replace(blocks)
+        elif self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self.path.with_suffix(".tmp")
             temporary.write_text(json.dumps(blocks, indent=2), encoding="utf-8")

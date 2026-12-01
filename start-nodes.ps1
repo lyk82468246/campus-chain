@@ -4,7 +4,13 @@ if (-not (Test-Path -LiteralPath $pythonPath)) { throw 'Run python -m venv .venv
 $processes = @()
 try {
     foreach ($port in 8001..8003) {
-        $arguments = @('node.py', '--port', "$port", '--data', "data/node-$port.json")
+        $oldData = Join-Path $PSScriptRoot "data/node-$port.json"
+        $newData = Join-Path $PSScriptRoot "data/node-$port.sqlite3"
+        if ((Test-Path -LiteralPath $oldData) -and -not (Test-Path -LiteralPath $newData)) {
+            & $pythonPath (Join-Path $PSScriptRoot 'migrate.py') $oldData $newData
+            if ($LASTEXITCODE -ne 0) { throw "Migration failed for node $port" }
+        }
+        $arguments = @('node.py', '--port', "$port", '--data', "data/node-$port.sqlite3")
         foreach ($peerPort in 8001..8003) {
             if ($peerPort -ne $port) { $arguments += @('--peer', "http://127.0.0.1:$peerPort") }
         }
