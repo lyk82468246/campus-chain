@@ -8,7 +8,7 @@
 
 ```powershell
 python -m venv .venv
-.venv/Scripts/python.exe -m pip install -r requirements.txt
+.venv/Scripts/python.exe -m pip install --index-url https://pypi.org/simple -r requirements-lock.txt
 ./start-nodes.ps1
 ```
 
@@ -21,6 +21,14 @@ python -m venv .venv
 ```
 
 ## 转账演示
+
+自动完成三节点完整演示：
+
+```powershell
+.venv/Scripts/python.exe demo.py
+```
+
+演示自动检查伪造签名、透支、交易重放、转账确认和离线恢复。结果、节点日志及数据库保存在新的 `data/demos/` 子目录；使用动态端口，结束后自动关闭节点，不影响已有账本。也可用 `--output 新目录` 指定输出位置，已有目录不会被覆盖。
 
 在项目目录打开另一个 PowerShell：
 
@@ -73,7 +81,10 @@ Alice 两次挖矿共获 100 积分，转出 12，余额 88；Bob 余额 12。�
 ```powershell
 .venv/Scripts/python.exe -m unittest -v
 .venv/Scripts/python.exe smoke_test.py
+.venv/Scripts/python.exe verify.py
 ```
+
+`verify.py` 顺序运行单元测试、三节点集成测试和完整演示，任一失败返回非零退出码。实验原理见 [实验报告](docs/REPORT.md)，现场讲解顺序见 [答辩说明](docs/DEFENSE.md)。
 
 ## 已知边界与后续计划
 
@@ -89,4 +100,4 @@ Alice 两次挖矿共获 100 积分，转出 12，余额 88；Bob 余额 12。�
 
 广播发送给直接配置的邻居，不做全网泛洪；演示使用全连接三节点。默认每轮等待 3 秒后自动向邻居同步链，离线节点恢复后可自动追赶；`--sync-interval 0` 关闭自动同步，`/sync` 可随时手动触发。尚无自动发现。挖矿提交使用完整链广播，适合小规模实验。尚无未来时间戳上限，协议在教学环境中假设合理的本机时钟。链切换时按原顺序尝试恢复交易，复杂跨账户依赖可能需要客户端重新提交。
 
-后续优先完善实验报告及一键演示流程。答辩演示可围绕转账确认、恶意交易拒绝、历史篡改检测、节点离线恢复展开。已验证版本可用 `requirements-lock.txt` 安装固定依赖。
+已提供实验报告与一键演示流程，正式提交前需对照课程评分表并补充个人信息。已验证版本可用 `requirements-lock.txt` 安装固定依赖。
