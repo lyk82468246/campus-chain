@@ -1,0 +1,77 @@
+# Campus Chain：校园积分教学区块链
+
+从零实现账户模型、Ed25519 签名交易、固定难度 PoW、节点广播、有效最长链选择和磁盘持久化。每个节点运行在独立进程中，共享确定的创世块，不依赖以太坊或其他现有链。
+
+## 安装与运行
+
+需要 Python 3.12+。在本项目目录的 PowerShell 中运行：
+
+```powershell
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+./start-nodes.ps1
+```
+
+脚本启动三个后台节点，保持窗口运行，在另一个终端操作。按 Enter 停止节点。也可单独运行：
+
+```powershell
+.venv/Scripts/python.exe node.py --port 8001 --data data/node-8001.json --peer http://127.0.0.1:8002
+```
+
+## 转账演示
+
+在项目目录打开另一个 PowerShell：
+
+```powershell
+$py = '.venv/Scripts/python.exe'
+& $py cli.py wallet wallets/alice.json
+& $py cli.py wallet wallets/bob.json
+$alice = (Get-Content wallets/alice.json -Raw | ConvertFrom-Json).address
+$bob = (Get-Content wallets/bob.json -Raw | ConvertFrom-Json).address
+& $py cli.py mine $alice
+& $py cli.py send wallets/alice.json $bob 12
+& $py cli.py mine $alice
+& $py cli.py --node http://127.0.0.1:8002 balance $bob
+& $py cli.py --node http://127.0.0.1:8003 status
+```
+
+Alice 两次挖矿共获 100 积分，转出 12，余额 88；Bob 余额 12。公钥十六进制字符串直接作为地址。私钥保存在本地钱包文件中，签名也在客户端完成；钱包文件以明文保存，不要使用真实资产密钥，不能提交至 Git。
+
+## HTTP 接口
+
+| 方法 | 路径 | 内容 |
+|---|---|---|
+| GET | `/status` | 高度、链头、规则和配置的邻居 |
+| GET | `/chain` | 完整区块链 |
+| GET | `/pending` | 待确认交易 |
+| GET | `/accounts/{address}` | 已确认余额、可用余额、账户 nonce |
+| POST | `/transactions` | 已签名交易，验证后向邻居广播 |
+| POST | `/mine` | `{"miner":"公钥地址"}`，同步执行挖矿 |
+| POST | `/sync` | 从配置的邻居拉取并验证链 |
+| POST | `/receive-transaction` | 邻居接收交易，不再次广播 |
+| POST | `/receive-chain` | 邻居接收并验证候选链 |
+
+账户 nonce 从 0 开始，每次转账递增。CLI 自动查询包含待确认交易的 `next_nonce`。同一块内按交易顺序检查余额，挖矿奖励在所有交易之后发放。创世块无预分配；先挖矿获得积分。
+
+## 规则与结构
+
+- `chain.py`：确定性 JSON 编码、SHA-256、签名、状态转换、挖矿、链验证与原子文件替换。
+- `node.py`：标准库 HTTP 服务；仅监听本机，邻居通过启动参数配置。
+- `cli.py`：本地钱包、签名和节点操作。
+- `test_chain.py`：伪造签名、重放、透支、历史篡改、持久化、分叉恢复测试。
+- `smoke_test.py`：真实启动三个进程，验证广播、转账和断线重连。
+
+固定难度为哈希开头 3 个十六进制零，每块奖励固定为 50，每块最多 100 笔交易。所有有效块具有相同目标，因此按链长选择即可比较累计工作量；同长链保留本地分支。切换到更长链时重算状态，并尝试把孤块交易放回交易池。
+
+```powershell
+.venv/Scripts/python.exe -m unittest -v
+.venv/Scripts/python.exe smoke_test.py
+```
+
+## 已知边界与后续计划
+
+这是教学原型：低难度不能抵御攻击；没有手续费、难度调整、智能合约、账户密钥加密和生产级网络防护。持久化采用 JSON 文件原子替换，后续可迁移至 SQLite。一个数据文件只能由一个节点进程使用。交易池不持久化，重启后需重新提交未确认交易。
+
+广播发送给直接配置的邻居，不做全网泛洪；演示使用全连接三节点。离线节点恢复后需调用 `/sync`，尚无自动发现和定时同步。挖矿提交使用完整链广播，适合小规模实验。尚无未来时间戳上限，协议在教学环境中假设合理的本机时钟。链切换时按原顺序尝试恢复交易，复杂跨账户依赖可能需要客户端重新提交。
+
+后续优先实现区块浏览页面、自动同步、SQLite 存储和实验报告。答辩演示可围绕转账确认、恶意交易拒绝、历史篡改检测、节点离线恢复展开。
