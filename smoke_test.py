@@ -6,6 +6,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 from chain import sign_transaction, wallet
 from node import request
@@ -24,7 +26,7 @@ def run():
         with tempfile.TemporaryDirectory() as folder:
             def start(index):
                 args = [sys.executable, "node.py", "--port", str(ports[index]),
-                        "--data", str(Path(folder) / f"node{index}.json")]
+                        "--data", str(Path(folder) / f"node{index}.json"), "--sync-interval", "0.2"]
                 for peer in urls:
                     if peer != urls[index]:
                         args += ["--peer", peer]
@@ -46,6 +48,14 @@ def run():
                     sock.close()
                     start(i)
                 alice, bob = wallet(), wallet()
+                with urlopen(urls[0], timeout=5) as response:
+                    assert "区块浏览器" in response.read().decode("utf-8")
+                assert request(urls[0] + "/explorer")["blocks"][0]["height"] == 0
+                try:
+                    request(urls[0] + "/transactions", {"sender": "invalid"})
+                    raise AssertionError("malformed transaction accepted")
+                except HTTPError as error:
+                    assert error.code == 400
                 request(urls[0] + "/mine", {"miner": alice["address"]})
                 request(urls[0] + "/transactions", sign_transaction(alice["private_key"], bob["address"], 12, 0))
                 assert all(len(request(url + "/pending")) == 1 for url in urls)
@@ -57,11 +67,15 @@ def run():
                 offline.wait(timeout=10)
                 request(urls[0] + "/mine", {"miner": alice["address"]})
                 start(2)
-                assert request(urls[2] + "/status")["height"] == 2
-                assert request(urls[2] + "/sync", {})["adopted"]
+                deadline = time.monotonic() + 10
+                while request(urls[2] + "/status")["height"] < 3:
+                    if time.monotonic() >= deadline:
+                        raise AssertionError("automatic sync timed out")
+                    time.sleep(0.1)
+                assert not request(urls[2] + "/sync", {})["adopted"]
                 assert len({request(url + "/status")["tip"] for url in urls}) == 1
                 print(json.dumps({"result": "PASS", "nodes": 3, "height": 3,
-                                  "checks": ["broadcast", "signed transfer", "consistent state", "restart persistence", "offline sync"]}))
+                                  "checks": ["explorer HTTP", "malformed transaction rejection", "broadcast", "signed transfer", "consistent state", "automatic offline sync", "manual sync"]}))
             finally:
                 for process in processes:
                     if process.poll() is None:

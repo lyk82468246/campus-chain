@@ -1,6 +1,8 @@
 """Local HTTP node. No private keys are accepted by this server."""
 import argparse
 import json
+import threading
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
 from urllib.parse import urlparse
@@ -16,9 +18,25 @@ def request(url, value=None):
         return json.loads(response.read(8 * 1024 * 1024))
 
 
-def serve(port, path, peers):
+def serve(port, path, peers, sync_interval=3):
     chain = Chain(path)
     peers = list(dict.fromkeys(p.rstrip("/") for p in peers))
+    stopping = threading.Event()
+    sync_lock = threading.Lock()
+
+    def synchronize():
+        adopted = False
+        with sync_lock:
+            for peer in peers:
+                try:
+                    adopted = chain.adopt(request(peer + "/chain")) or adopted
+                except (URLError, TimeoutError, OSError, ValueError):
+                    continue
+        return adopted
+
+    def automatic_sync():
+        while not stopping.wait(sync_interval):
+            synchronize()
 
     def broadcast(endpoint, value):
         for peer in peers:
@@ -38,7 +56,21 @@ def serve(port, path, peers):
 
         def do_GET(self):
             path = urlparse(self.path).path
-            if path == "/status":
+            if path == "/":
+                payload = Path(__file__).with_name("explorer.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            elif path == "/explorer":
+                with chain.lock:
+                    blocks = chain.snapshot()
+                    self.reply({"blocks": [dict(b, hash=digest(b)) for b in blocks],
+                                "pending": chain.pending, "peers": peers,
+                                "difficulty": DIFFICULTY, "reward": REWARD,
+                                "sync_interval": sync_interval})
+            elif path == "/status":
                 blocks = chain.snapshot()
                 self.reply({"height": len(blocks) - 1, "tip": digest(blocks[-1]),
                             "difficulty": DIFFICULTY, "reward": REWARD, "peers": peers})
@@ -71,12 +103,7 @@ def serve(port, path, peers):
                 elif path == "/receive-chain":
                     self.reply({"adopted": chain.adopt(value)})
                 elif path == "/sync":
-                    adopted = False
-                    for peer in peers:
-                        try:
-                            adopted = chain.adopt(request(peer + "/chain")) or adopted
-                        except (URLError, TimeoutError, OSError, ValueError):
-                            continue
+                    adopted = synchronize()
                     self.reply({"adopted": adopted, "height": len(chain.snapshot()) - 1})
                 else:
                     self.reply({"error": "not found"}, 404)
@@ -84,13 +111,20 @@ def serve(port, path, peers):
                 self.reply({"error": str(exc)}, 400)
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    worker = None
+    if sync_interval > 0:
+        worker = threading.Thread(target=automatic_sync, daemon=True)
+        worker.start()
     print(f"Campus Chain listening on http://127.0.0.1:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stopping.set()
         server.server_close()
+        if worker:
+            worker.join(timeout=6)
 
 
 if __name__ == "__main__":
@@ -98,5 +132,9 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--data", default="data/node1.json")
     parser.add_argument("--peer", action="append", default=[])
+    parser.add_argument("--sync-interval", type=float, default=3,
+                        help="seconds between automatic syncs; 0 disables")
     args = parser.parse_args()
-    serve(args.port, args.data, args.peer)
+    if not 0 <= args.sync_interval <= 3600:
+        parser.error("sync interval must be between 0 and 3600 seconds")
+    serve(args.port, args.data, args.peer, args.sync_interval)
