@@ -80,15 +80,17 @@ type Handshake struct {
 	Peers   []string `json:"peers"`
 }
 type Node struct {
-	chain  *Blockchain
-	self   string
-	peerMu sync.RWMutex
-	peers  map[string]bool
-	syncMu sync.Mutex
+	chain   *Blockchain
+	self    string
+	peerMu  sync.RWMutex
+	peers   map[string]bool
+	health  map[string]PeerHealth
+	removed map[string]bool
+	syncMu  sync.Mutex
 }
 
 func NewNode(chain *Blockchain, self string, peers []string) (*Node, error) {
-	n := &Node{chain: chain, self: self, peers: map[string]bool{}}
+	n := &Node{chain: chain, self: self, peers: map[string]bool{}, health: map[string]PeerHealth{}, removed: map[string]bool{}}
 	for _, address := range peers {
 		if err := n.addPeer(address); err != nil {
 			return nil, err
@@ -106,6 +108,9 @@ func (n *Node) addPeer(address string) error {
 	}
 	n.peerMu.Lock()
 	defer n.peerMu.Unlock()
+	if n.removed[address] {
+		return errors.New("peer explicitly removed")
+	}
 	if len(n.peers) >= maxPeers && !n.peers[address] {
 		return errors.New("peer limit reached")
 	}
@@ -183,6 +188,42 @@ func (n *Node) fetchChain(address string, latest Block) ([]Block, error) {
 	return candidate, nil
 }
 
+// Probe the local tip at the peer. An extending peer only needs to send its suffix.
+func (n *Node) fetchExtension(address string, latest, local Block) ([]Block, bool, error) {
+	var anchor blockPage
+	if err := requestPeer(fmt.Sprintf("%s/blocks?from=%d", address, local.Header.Height), nil, &anchor); err != nil {
+		return nil, false, err
+	}
+	total := latest.Header.Height + 1
+	if anchor.Version != ProtocolVersion || anchor.Network != NetworkID || anchor.Tip != latest.Header.Hash || int64(anchor.Total) != total || int64(anchor.From) != local.Header.Height || len(anchor.Blocks) == 0 {
+		return nil, false, errors.New("invalid extension anchor")
+	}
+	if anchor.Blocks[0].Header.Hash != local.Header.Hash {
+		blocks, err := n.fetchChain(address, latest)
+		return blocks, false, err
+	}
+	result := []Block{}
+	offset := local.Header.Height + 1
+	for offset < total {
+		var page blockPage
+		if err := requestPeer(fmt.Sprintf("%s/blocks?from=%d", address, offset), nil, &page); err != nil {
+			return nil, true, err
+		}
+		if page.Version != ProtocolVersion || page.Network != NetworkID || page.Tip != latest.Header.Hash || int64(page.Total) != total || int64(page.From) != offset || len(page.Blocks) == 0 || len(page.Blocks) > pageSize {
+			return nil, true, errors.New("remote extension changed")
+		}
+		result = append(result, page.Blocks...)
+		offset += int64(len(page.Blocks))
+		if offset > total {
+			return nil, true, errors.New("too many extension blocks")
+		}
+	}
+	if len(result) == 0 || result[len(result)-1].Header.Hash != latest.Header.Hash {
+		return nil, true, errors.New("extension tip mismatch")
+	}
+	return result, true, nil
+}
+
 type SyncResult struct {
 	Adopted      bool `json:"adopted"`
 	PeersReached int  `json:"peers_reached"`
@@ -190,16 +231,24 @@ type SyncResult struct {
 }
 
 func (n *Node) Synchronize() (SyncResult, error) {
+	return n.synchronize(true)
+}
+func (n *Node) synchronize(force bool) (SyncResult, error) {
 	n.syncMu.Lock()
 	defer n.syncMu.Unlock()
 	result := SyncResult{}
 	for _, peer := range n.Peers() {
+		if !force && !n.canTry(peer, time.Now()) {
+			continue
+		}
 		if err := n.connect(peer); err != nil {
+			n.peerResult(peer, err)
 			continue
 		}
 		result.PeersReached++
 		var latest Block
-		if requestPeer(peer+"/latest", nil, &latest) != nil {
+		if err := requestPeer(peer+"/latest", nil, &latest); err != nil {
+			n.peerResult(peer, err)
 			continue
 		}
 		local := n.chain.Latest()
@@ -210,26 +259,48 @@ func (n *Node) Synchronize() (SyncResult, error) {
 				adopted, err = n.chain.Append(latest)
 			} else {
 				var blocks []Block
-				blocks, err = n.fetchChain(peer, latest)
+				var extension bool
+				blocks, extension, err = n.fetchExtension(peer, latest, local)
 				if err == nil {
-					adopted, err = n.chain.Adopt(blocks)
+					if extension {
+						for _, block := range blocks {
+							var ok bool
+							ok, err = n.chain.Append(block)
+							adopted = adopted || ok
+							if err != nil {
+								break
+							}
+						}
+					} else {
+						adopted, err = n.chain.Adopt(blocks)
+					}
 				}
 			}
 			var storage StorageError
 			if errors.As(err, &storage) {
 				return result, err
 			}
+			if err != nil {
+				n.peerResult(peer, err)
+				continue
+			}
 			result.Adopted = result.Adopted || adopted
 		}
 		var pending []Transaction
-		if requestPeer(peer+"/transactions", nil, &pending) == nil {
+		if err := requestPeer(peer+"/transactions", nil, &pending); err == nil {
 			if err := n.chain.MergePool(pending); err != nil {
 				var storage StorageError
 				if errors.As(err, &storage) {
 					return result, err
 				}
+				n.peerResult(peer, err)
+				continue
 			}
+		} else {
+			n.peerResult(peer, err)
+			continue
 		}
+		n.peerResult(peer, nil)
 	}
 	result.Pending = len(n.chain.Pending())
 	return result, nil
@@ -245,7 +316,10 @@ func (n *Node) autoSync(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			if _, err := n.Synchronize(); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			if _, err := n.synchronize(false); err != nil {
 				log.Printf("automatic sync failed: %v", err)
 			}
 		}
@@ -253,8 +327,16 @@ func (n *Node) autoSync(ctx context.Context, interval time.Duration) {
 }
 func (n *Node) broadcast(path string, value any) {
 	for _, peer := range n.Peers() {
+		if !n.canTry(peer, time.Now()) {
+			continue
+		}
 		var result map[string]any
-		_ = requestPeer(peer+path, value, &result)
+		err := requestPeer(peer+path, value, &result)
+		var response PeerHTTPError
+		if errors.As(err, &response) && response.Status >= 400 && response.Status < 500 {
+			err = nil
+		}
+		n.peerResult(peer, err)
 	}
 }
 func respond(w http.ResponseWriter, code int, value any) {
@@ -262,11 +344,26 @@ func respond(w http.ResponseWriter, code int, value any) {
 	w.WriteHeader(code)
 	_, _ = w.Write(encode(value))
 }
+
+func queryInteger(r *http.Request, name string, fallback int) (int, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 {
+		return 0, errors.New("invalid " + name)
+	}
+	return value, nil
+}
 func apiError(w http.ResponseWriter, err error) {
 	code := http.StatusBadRequest
 	var storage StorageError
 	if errors.As(err, &storage) {
 		code = http.StatusServiceUnavailable
+	}
+	if errors.Is(err, ErrNotFound) {
+		code = http.StatusNotFound
 	}
 	respond(w, code, map[string]string{"error": err.Error()})
 }
@@ -281,24 +378,46 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respond(w, 200, n.chain.Latest())
 		case path == "/peers":
 			respond(w, 200, n.Peers())
+		case path == "/peers/health":
+			respond(w, 200, n.PeerHealth())
 		case path == "/transactions":
 			respond(w, 200, n.chain.Pending())
+		case strings.HasPrefix(path, "/transactions/"):
+			result, err := n.chain.Transaction(strings.TrimPrefix(path, "/transactions/"))
+			if err != nil {
+				apiError(w, err)
+				return
+			}
+			respond(w, 200, result)
 		case path == "/blocks":
 			from := 0
 			var err error
 			if raw := r.URL.Query().Get("from"); raw != "" {
 				from, err = strconv.Atoi(raw)
 			}
-			blocks := n.chain.Blocks()
-			if err != nil || from < 0 || from > len(blocks) {
+			page, pageErr := n.chain.BlockPage(from, pageSize)
+			if err != nil || pageErr != nil {
 				apiError(w, errors.New("invalid block offset"))
 				return
 			}
-			end := from + pageSize
-			if end > len(blocks) {
-				end = len(blocks)
+			respond(w, 200, page)
+		case strings.HasPrefix(path, "/history/"):
+			offset, err := queryInteger(r, "offset", 0)
+			if err != nil {
+				apiError(w, err)
+				return
 			}
-			respond(w, 200, blockPage{ProtocolVersion, NetworkID, blocks[len(blocks)-1].Header.Hash, len(blocks), from, blocks[from:end]})
+			limit, err := queryInteger(r, "limit", 50)
+			if err != nil {
+				apiError(w, err)
+				return
+			}
+			page, err := n.chain.History(strings.TrimPrefix(path, "/history/"), offset, limit)
+			if err != nil {
+				apiError(w, err)
+				return
+			}
+			respond(w, 200, page)
 		case strings.HasPrefix(path, "/accounts/"):
 			account, err := n.chain.Account(strings.TrimPrefix(path, "/accounts/"))
 			if err != nil {
@@ -339,7 +458,21 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		err = decode(data, &value)
 		if err == nil {
-			err = n.connect(value.Address)
+			value.Address, err = peerAddress(value.Address)
+			if err == nil {
+				n.restorePeer(value.Address)
+				err = n.connect(value.Address)
+				n.peerResult(value.Address, err)
+			}
+		}
+		result = n.Peers()
+	case "/peers/remove":
+		var value struct {
+			Address string `json:"address"`
+		}
+		err = decode(data, &value)
+		if err == nil {
+			err = n.RemovePeer(value.Address)
 		}
 		result = n.Peers()
 	case "/transactions", "/receive-transaction":

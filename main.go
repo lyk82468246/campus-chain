@@ -96,7 +96,7 @@ func runNode(args []string) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("commands: node, wallet, send, mine, balance, status, blocks, pending, peers, add-peer, sync, demo")
+		return errors.New("commands: node, wallet, send, mine, balance, status, blocks, pending, peers, peer-health, add-peer, remove-peer, tx, history, sync, probe, demo")
 	}
 	command := args[0]
 	args = args[1:]
@@ -106,6 +106,9 @@ func run(args []string) error {
 	if command == "demo" {
 		return runDemo(args)
 	}
+	if command == "probe" {
+		return runProbe(args)
+	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	node := flags.String("node", "http://127.0.0.1:9001", "node origin")
 	file := flags.String("file", "wallets/course-wallet.json", "wallet file")
@@ -114,6 +117,9 @@ func run(args []string) error {
 	amount := flags.Int64("amount", 0, "integer transfer amount")
 	peer := flags.String("peer", "", "peer origin")
 	offset := flags.Int("from", 0, "block page start")
+	hash := flags.String("hash", "", "transaction hash")
+	historyOffset := flags.Int("offset", 0, "history page offset")
+	limit := flags.Int("limit", 50, "history page limit, maximum 100")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -172,16 +178,31 @@ func run(args []string) error {
 		if err := requestPeer(fmt.Sprintf("%s/blocks?from=%d", *node, *offset), nil, &result); err != nil {
 			return err
 		}
-	case "status", "pending", "peers":
+	case "tx":
+		if err := requestPeer(*node+"/transactions/"+*hash, nil, &result); err != nil {
+			return err
+		}
+	case "history":
+		if err := requestPeer(fmt.Sprintf("%s/history/%s?offset=%d&limit=%d", *node, *address, *historyOffset, *limit), nil, &result); err != nil {
+			return err
+		}
+	case "status", "pending", "peers", "peer-health":
 		path := command
+		if path == "peer-health" {
+			path = "peers/health"
+		}
 		if path == "pending" {
 			path = "transactions"
 		}
 		if err := requestPeer(*node+"/"+path, nil, &result); err != nil {
 			return err
 		}
-	case "add-peer":
-		if err := requestPeer(*node+"/peers", map[string]string{"address": *peer}, &result); err != nil {
+	case "add-peer", "remove-peer":
+		path := "/peers"
+		if command == "remove-peer" {
+			path = "/peers/remove"
+		}
+		if err := requestPeer(*node+path, map[string]string{"address": *peer}, &result); err != nil {
 			return err
 		}
 	case "sync":

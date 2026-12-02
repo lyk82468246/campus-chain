@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 )
@@ -46,22 +45,6 @@ func saveState(path string, blocks []Block, pending []Transaction) error {
 	return nil
 }
 func loadState(path string) (diskState, bool, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return diskState{}, false, nil
-	}
-	if err != nil {
-		return diskState{}, false, err
-	}
-	var state diskState
-	if err = required(data, "version", "network", "blocks", "pending"); err != nil {
-		return state, false, err
-	}
-	if err = decode(data, &state); err != nil {
-		return state, false, err
-	}
-	if state.Version != ProtocolVersion || state.Network != NetworkID {
-		return state, false, errors.New("incompatible data file; use a new v2 data directory")
-	}
-	return state, true, nil
+	state, _, exists, err := readJournal(path)
+	return state, exists, err
 }

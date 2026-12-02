@@ -7,12 +7,28 @@ import (
 )
 
 type Blockchain struct {
-	mu      sync.RWMutex
-	blocks  []Block
-	pending []Transaction
-	path    string
+	mu          sync.RWMutex
+	blocks      []Block
+	pending     []Transaction
+	path        string
+	journal     *stateJournal
+	confirmed   State
+	projected   State
+	confirmedTx map[string]TransactionResult
+	accountTx   map[string][]string
+	pendingTx   map[string]Transaction
 }
 
+func cloneState(s State) State {
+	result := emptyState()
+	for key, value := range s.Balances {
+		result.Balances[key] = value
+	}
+	for key, value := range s.Nonces {
+		result.Nonces[key] = value
+	}
+	return result
+}
 func cloneBlocks(blocks []Block) []Block {
 	result := make([]Block, len(blocks))
 	copy(result, blocks)
@@ -22,39 +38,63 @@ func cloneBlocks(blocks []Block) []Block {
 	return result
 }
 func NewBlockchain(path string) (*Blockchain, error) {
-	chain := &Blockchain{blocks: []Block{NewGenesisBlock()}, pending: []Transaction{}, path: path}
+	c := &Blockchain{blocks: []Block{NewGenesisBlock()}, pending: []Transaction{}, path: path}
 	if path != "" {
-		saved, exists, err := loadState(path)
+		saved, journal, exists, err := readJournal(path)
 		if err != nil {
 			return nil, err
 		}
 		if exists {
-			chain.blocks = saved.Blocks
-			chain.pending = saved.Pending
+			c.blocks = saved.Blocks
+			c.pending = saved.Pending
+			c.journal = journal
 		}
 	}
-	state, err := validateChain(chain.blocks)
+	var err error
+	c.confirmed, err = validateChain(c.blocks)
 	if err != nil {
 		return nil, err
 	}
-	if err = checkFutureTimestamp(chain.blocks[len(chain.blocks)-1].Header.Timestamp, time.Now()); err != nil {
+	if err = checkFutureTimestamp(c.blocks[len(c.blocks)-1].Header.Timestamp, time.Now()); err != nil {
 		return nil, err
 	}
-	if len(chain.pending) > MaxPending {
-		return nil, errors.New("stored transaction pool too large")
-	}
-	for _, tx := range chain.pending {
+	for _, tx := range c.pending {
 		if err = checkFutureTimestamp(tx.Timestamp, time.Now()); err != nil {
 			return nil, err
 		}
-		if err = state.apply(tx); err != nil {
+	}
+	c.projected, err = replayPool(c.confirmed, c.pending)
+	if err != nil {
+		return nil, err
+	}
+	c.rebuildIndexes()
+	if c.journal == nil && path != "" {
+		if err = c.initializeJournal(); err != nil {
 			return nil, err
 		}
 	}
-	if err = saveState(path, chain.blocks, chain.pending); err != nil {
-		return nil, err
+	return c, nil
+}
+func (c *Blockchain) initializeJournal() error {
+	if c.path == "" {
+		return nil
 	}
-	return chain, nil
+	if err := saveState(c.path, c.blocks, c.pending); err != nil {
+		return err
+	}
+	c.journal = &stateJournal{path: c.path, head: hashValue(diskState{ProtocolVersion, NetworkID, c.blocks, c.pending})}
+	return nil
+}
+func (c *Blockchain) persist(record journalRecord) error {
+	if c.path == "" {
+		return nil
+	}
+	if c.journal == nil || c.journal.path != c.path {
+		if err := c.initializeJournal(); err != nil {
+			return err
+		}
+	}
+	return c.journal.append(record)
 }
 func (c *Blockchain) Blocks() []Block {
 	c.mu.RLock()
@@ -66,7 +106,25 @@ func (c *Blockchain) Pending() []Transaction {
 	defer c.mu.RUnlock()
 	return append([]Transaction{}, c.pending...)
 }
-func (c *Blockchain) Latest() Block { blocks := c.Blocks(); return blocks[len(blocks)-1] }
+func (c *Blockchain) Latest() Block {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	b := c.blocks[len(c.blocks)-1]
+	b.Transactions = append([]Transaction{}, b.Transactions...)
+	return b
+}
+func (c *Blockchain) BlockPage(from, limit int) (blockPage, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if from < 0 || from > len(c.blocks) || limit < 1 || limit > pageSize {
+		return blockPage{}, errors.New("invalid block offset")
+	}
+	end := from + limit
+	if end > len(c.blocks) {
+		end = len(c.blocks)
+	}
+	return blockPage{ProtocolVersion, NetworkID, c.blocks[len(c.blocks)-1].Header.Hash, len(c.blocks), from, cloneBlocks(c.blocks[from:end])}, nil
+}
 func (c *Blockchain) Submit(tx Transaction) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -76,27 +134,18 @@ func (c *Blockchain) Submit(tx Transaction) error {
 	if len(c.pending) >= MaxPending {
 		return errors.New("transaction pool full")
 	}
-	state, err := validateChain(c.blocks)
-	if err != nil {
+	projected := cloneState(c.projected)
+	if err := projected.apply(tx); err != nil {
 		return err
 	}
-	for _, pending := range c.pending {
-		if err = state.apply(pending); err != nil {
-			return err
-		}
-	}
-	if err = state.apply(tx); err != nil {
+	if err := c.persist(journalRecord{Kind: "transaction", Transaction: &tx}); err != nil {
 		return err
 	}
-	pending := append(append([]Transaction{}, c.pending...), tx)
-	if err = saveState(c.path, c.blocks, pending); err != nil {
-		return err
-	}
-	c.pending = pending
+	c.pending = append(c.pending, tx)
+	c.projected = projected
+	c.pendingTx[tx.Hash] = tx
 	return nil
 }
-
-// Retry unresolved transactions so cross-account dependencies do not depend on peer order.
 func validPool(state State, candidates []Transaction) []Transaction {
 	pending := []Transaction{}
 	remaining := append([]Transaction{}, candidates...)
@@ -127,25 +176,24 @@ func (c *Blockchain) MergePool(candidates []Transaction) error {
 	if len(candidates) > MaxPending {
 		return errors.New("remote transaction pool too large")
 	}
-	state, err := validateChain(c.blocks)
-	if err != nil {
-		return err
-	}
-	admitted := []Transaction{}
+	admitted := append([]Transaction{}, c.pending...)
 	now := time.Now()
 	for _, tx := range candidates {
 		if checkFutureTimestamp(tx.Timestamp, now) == nil {
 			admitted = append(admitted, tx)
 		}
 	}
-	pending := validPool(state, append(append([]Transaction{}, c.pending...), admitted...))
+	projected := cloneState(c.confirmed)
+	pending := validPool(projected, admitted)
 	if string(encode(pending)) == string(encode(c.pending)) {
 		return nil
 	}
-	if err = saveState(c.path, c.blocks, pending); err != nil {
+	if err := c.persist(journalRecord{Kind: "pool", Pending: pending}); err != nil {
 		return err
 	}
 	c.pending = pending
+	c.projected = projected
+	c.indexPending()
 	return nil
 }
 func (c *Blockchain) Adopt(blocks []Block) (bool, error) {
@@ -156,7 +204,7 @@ func (c *Blockchain) Adopt(blocks []Block) (bool, error) {
 			return false, err
 		}
 	}
-	state, err := validateChain(blocks)
+	confirmed, err := validateChain(blocks)
 	if err != nil {
 		return false, err
 	}
@@ -167,40 +215,63 @@ func (c *Blockchain) Adopt(blocks []Block) (bool, error) {
 	for _, block := range c.blocks[1:] {
 		candidates = append(candidates, block.Transactions[1:]...)
 	}
-	pending := validPool(state, append(candidates, c.pending...))
-	if err = saveState(c.path, blocks, pending); err != nil {
+	projected := cloneState(confirmed)
+	pending := validPool(projected, append(candidates, c.pending...))
+	snapshot := diskState{ProtocolVersion, NetworkID, blocks, pending}
+	if err = c.persist(journalRecord{Kind: "checkpoint", Snapshot: &snapshot}); err != nil {
 		return false, err
 	}
 	c.blocks = cloneBlocks(blocks)
 	c.pending = pending
+	c.confirmed = confirmed
+	c.projected = projected
+	c.rebuildIndexes()
 	return true, nil
 }
-func (c *Blockchain) Append(block Block) (bool, error) { return c.Adopt(append(c.Blocks(), block)) }
+func (c *Blockchain) Append(block Block) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := checkFutureTimestamp(block.Header.Timestamp, time.Now()); err != nil {
+		return false, err
+	}
+	confirmed := cloneState(c.confirmed)
+	if err := validateNext(c.blocks[len(c.blocks)-1], block, confirmed); err != nil {
+		return false, err
+	}
+	projected := cloneState(confirmed)
+	pending := validPool(projected, c.pending)
+	if err := c.persist(journalRecord{Kind: "block", Block: &block}); err != nil {
+		return false, err
+	}
+	c.blocks = append(c.blocks, cloneBlocks([]Block{block})[0])
+	c.pending = pending
+	c.confirmed = confirmed
+	c.projected = projected
+	c.indexBlock(block)
+	c.indexPending()
+	return true, nil
+}
 func (c *Blockchain) Mine(miner string) (Block, error) {
 	miner, err := normalizeAddress(miner)
 	if err != nil {
 		return Block{}, err
 	}
 	c.mu.RLock()
-	base := cloneBlocks(c.blocks)
+	previous := c.blocks[len(c.blocks)-1]
 	pending := append([]Transaction{}, c.pending...)
 	c.mu.RUnlock()
 	if len(pending) > MaxTransfers {
 		pending = pending[:MaxTransfers]
 	}
-	block := NewBlock(base[len(base)-1], miner, pending, time.Now().Unix())
+	block := NewBlock(previous, miner, pending, time.Now().Unix())
 	if err = checkFutureTimestamp(block.Header.Timestamp, time.Now()); err != nil {
 		return Block{}, err
 	}
 	if err = mineBlock(&block); err != nil {
 		return Block{}, err
 	}
-	ok, err := c.Adopt(append(base, block))
-	if err != nil {
+	if _, err = c.Append(block); err != nil {
 		return Block{}, err
-	}
-	if !ok {
-		return Block{}, errors.New("chain advanced while mining; retry")
 	}
 	return block, nil
 }
@@ -220,17 +291,5 @@ func (c *Blockchain) Account(address string) (Account, error) {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	state, err := validateChain(c.blocks)
-	if err != nil {
-		return Account{}, err
-	}
-	account := Account{Address: address, Balance: state.Balances[address], Nonce: state.Nonces[address]}
-	for _, tx := range c.pending {
-		if err = state.apply(tx); err != nil {
-			return Account{}, err
-		}
-	}
-	account.Available = state.Balances[address]
-	account.NextNonce = state.Nonces[address]
-	return account, nil
+	return Account{address, c.confirmed.Balances[address], c.confirmed.Nonces[address], c.projected.Balances[address], c.projected.Nonces[address]}, nil
 }

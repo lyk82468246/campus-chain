@@ -53,8 +53,12 @@ func expectRejected(address string, value any) error {
 func runDemo(args []string) error {
 	flags := flag.NewFlagSet("demo", flag.ContinueOnError)
 	output := flags.String("output", "", "new artifact directory (must not exist)")
+	soak := flags.Duration("soak", 0, "additional three-process soak duration, e.g. 30s")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *soak < 0 {
+		return errors.New("soak duration cannot be negative")
 	}
 	var directory string
 	var err error
@@ -273,7 +277,16 @@ func runDemo(args []string) error {
 			return errors.New("final balances differ")
 		}
 	}
-	summary := map[string]any{"result": "PASS", "version": ProtocolVersion, "network": NetworkID, "steps": steps, "final_height": block.Header.Height, "tip": block.Header.Hash, "final_balances": map[string]int64{"alice": 138, "bob": 12}}
+	cycles := 0
+	if *soak > 0 {
+		started := time.Now()
+		block, cycles, err = soakNodes(urls, alice.Address, bob.Address, tx.Hash, *soak)
+		if err != nil {
+			return err
+		}
+		record("bounded_soak", map[string]any{"duration": time.Since(started).String(), "mined_blocks": cycles, "query_workers": 4, "height": block.Header.Height})
+	}
+	summary := map[string]any{"result": "PASS", "version": ProtocolVersion, "network": NetworkID, "steps": steps, "final_height": block.Header.Height, "tip": block.Header.Hash, "final_balances": map[string]int64{"alice": 138 + int64(cycles)*BlockReward, "bob": 12}}
 	if err = os.WriteFile(filepath.Join(directory, "result.json"), encode(summary), 0600); err != nil {
 		return err
 	}

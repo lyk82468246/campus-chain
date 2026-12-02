@@ -13,11 +13,14 @@ go test -v ./...
 go vet ./...
 go build -o data/bin/course-chain.exe .
 ./data/bin/course-chain.exe demo
+./verify.ps1 -Benchmarks -SoakSeconds 30
 ```
 
 `demo` 自动启动三个独立进程，演示显式 coinbase 与 Merkle 根、签名转账、晚加入节点接收未确认交易、交易池重启恢复、错误交易和区块拒绝、离线追赶。结果与每个节点的独立状态文件和日志保存在 `data/course-v2/demos/` 的新目录，结束时关闭所有演示进程。
 
 演示验证 Alice 最终余额 138、Bob 余额 12，三个节点高度均为 3、链头相同。程序逐项验证实际状态后才输出 PASS；异常时返回非零退出码。`demo --output 新目录` 可指定一个尚不存在的目录，已有目录不会被覆盖。
+
+`demo --soak 30s` 会在上述基础演示后继续运行三个进程：轮流出块，并用四个查询工作线程同时读取状态、余额、历史和交易。持续阶段会继续产生奖励，因此最终高度和 Alice 余额随实际出块数增加。`verify.ps1` 顺序完成静态检查、测试、构建和演示，可选基准与持续测试。
 
 ## 启动常驻实验网络
 
@@ -46,17 +49,27 @@ $chain = './data/bin/course-chain.exe'
 $alice = (Get-Content wallets/alice-v2.json -Raw | ConvertFrom-Json).address
 $bob = (Get-Content wallets/bob-v2.json -Raw | ConvertFrom-Json).address
 & $chain mine --address $alice
-& $chain send --file wallets/alice-v2.json --to $bob --amount 12
+$submitted = & $chain send --file wallets/alice-v2.json --to $bob --amount 12 | ConvertFrom-Json
 & $chain mine --address $alice
 & $chain balance --node http://127.0.0.1:9002 --address $bob
 & $chain blocks --from 0
 & $chain pending
 & $chain peers
 & $chain sync
+& $chain tx --hash $submitted.hash
+& $chain history --address $alice --offset 0 --limit 20
+& $chain peer-health
+& $chain remove-peer --peer http://127.0.0.1:9003
 & $chain add-peer --peer http://127.0.0.1:9003
 ```
 
 命令默认连接 9001，可通过 `--node` 更换。新钱包拒绝覆盖已有文件。公钥采用小写压缩 P-256 编码，私钥为本地明文 32 字节标量，仅用于教学。节点接收已签名交易，不接收私钥。命令行会在签名前规范收款地址；网络上的签名交易要求地址使用规范小写。
+
+`tx` 返回 pending/confirmed、所在区块及当前确认数；未知哈希返回 HTTP 404。`history` 分页列出账户的 coinbase、转出和转入，待确认交易在前，已确认记录按最新优先排序。分叉后查询和历史索引会重建，孤块普通交易可能重新显示为 pending。
+
+`peer-health` 表示最近观测状态，包含失败次数、最近成功时间、下次自动重试时间和错误。自动同步对失败节点采用 1、2、4 秒递增、最多一分钟的退避，实际请求还受同步周期影响；手动 `sync` 跳过等待以便立即诊断。运行时移除会阻止邻居发现将它重新加入，显式 `add-peer` 可恢复。邻居列表、移除标记和健康记录目前属于进程内管理，重启后以启动 seed 重新建立。
+
+新增 HTTP 查询包括 `GET /transactions/{hash}`、`GET /history/{address}?offset=0&limit=50`、`GET /peers/health`；运行时移除使用 `POST /peers/remove`，请求体为 `{"address":"http://host:port"}`。历史每页最多 100 条。验证失败返回 400，未知交易返回 404，本地存储失败返回 503。
 
 ## 源码结构
 
@@ -65,16 +78,24 @@ $bob = (Get-Content wallets/bob-v2.json -Raw | ConvertFrom-Json).address
 | `block.go` | BlockHeader、Block、创世块、Merkle 树、PoW、coinbase 与区块校验 |
 | `transaction.go` | 普通交易、显式 coinbase、交易哈希与世界状态转换 |
 | `wallet.go` | ECDSA P-256 密钥及压缩公钥地址 |
-| `chain.go` | 区块链、交易池、分叉选择、依赖合并、挖矿与账户查询 |
-| `storage.go` | 版本化链及交易池文件、重启验证、临时文件替换 |
+| `chain.go` | 已确认与待确认状态缓存、增量区块验证、交易池及分叉选择 |
+| `query.go` | 交易哈希索引、确认状态和账户历史分页 |
+| `storage.go`、`journal.go` | 初始快照、追加式校验日志、重启重放及不完整尾部恢复 |
 | `state_lock*.go` | 节点进程独占账本，进程退出或被终止时由操作系统释放 |
 | `timestamp.go` | 两分钟未来时间容差及入池、区块接收、重启时的时间检查 |
 | `node.go` | HTTP 消息、握手、节点交换、单块广播、分页链同步和交易池同步 |
+| `peers.go` | 节点移除、健康记录及失败退避 |
+| `probe.go` | 多节点版本、创世块和链头的只读诊断 |
 | `main.go` | CLI、节点参数、服务生命周期 |
 | `demo.go` | 隔离数据与端口的三进程验收演示 |
-| `blockchain_test.go`、`node_test.go` | 协议、存储、并发及通信回归测试 |
+| `soak.go` | 轮流出块与并发查询的限时持续测试 |
+| `*_test.go` | 协议、日志恢复、缓存一致性、并发、查询、通信和基准 |
 
 课程要求与测试的对应见 [验收对照](docs/COURSE_ALIGNMENT.md)，协议细节见 [实验报告](docs/REPORT.md)，现场讲解见 [答辩说明](docs/DEFENSE.md)。
+
+## 跨机器验收
+
+已提供 [三主机操作步骤](docs/NETWORK_TEST.md) 和 `verify-network.ps1`，以及只读的 `probe --peer ... --peer ...` 命令。真实跨机器测试按用户安排暂缓，不能用同机多端口、交叉编译或脚本已存在来代替实际结果。
 
 ## 边界
 
@@ -84,6 +105,8 @@ $bob = (Get-Content wallets/bob-v2.json -Raw | ConvertFrom-Json).address
 
 区块、入池交易和启动读取的状态不允许超过本机时钟两分钟；负时间也会被拒绝。交易池拉取会过滤过远的未来交易，避免它抬高挖矿时间。历史结构和签名重放不读取墙钟，但接收候选链前检查其最新时间。节点时钟需保持合理同步；未来数据在时钟追上后可重新提交。
 
-采用临时文件、文件同步及重命名替换；写入失败不切换内存状态，但重命名的掉电保证依赖操作系统，未等同于事务数据库。每次保存整个状态，适合小规模教学。
+状态文件先保存一份 v2 JSON 快照，之后追加带前序摘要和校验和的 JSON 事件。正常交易、区块和交易池变化追加写入并 Sync，保存成功后才更新内存缓存；不再每笔重写整条链。分叉切换追加完整检查点并重建缓存及索引。启动时校验并重放事件；仅不完整的最后记录可截断恢复，完整 JSON 的校验错误会报错而不静默丢弃。早期 v2 单快照文件可直接继续使用；写入日志后不能再交给只认识单快照的旧程序。不要用普通单对象 JSON 编辑器重写状态流。
 
-节点最多保留 64 个邻居、4096 笔待确认交易，分页追赶最多 100000 个区块。未认证 HTTP、明文钱包及低难度 PoW 不构成生产安全方案。尚无性能基准或跨机器验收。
+余额、nonce 和交易状态使用缓存或索引；普通出块只验证新增区块。正常缺块追赶先核对共同链头，只取缺少的后缀；分叉仍需完整候选链验证。单条日志事件上限 64 MiB，日志暂不自动压缩。追加日志及文件锁不等同于完整事务数据库；备份与掉电保证仍取决于文件系统。
+
+节点最多保留 64 个邻居、4096 笔待确认交易，分页追赶最多 100000 个区块。已完成查询基准、重复并发出块与限时三进程测试，结果见报告；尚未进行真实跨机器验收或生产安全审计。未认证 HTTP、明文钱包及低难度 PoW 不构成生产安全方案。
