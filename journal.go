@@ -22,9 +22,11 @@ type journalRecord struct {
 func (r journalRecord) checksum() string { r.Checksum = ""; return hashValue(r) }
 
 type stateJournal struct {
-	path     string
-	head     string
-	poisoned bool
+	path               string
+	head               string
+	poisoned           bool
+	records            int64
+	bytesSinceSnapshot int64
 }
 
 func replayPool(confirmed State, pending []Transaction) (State, error) {
@@ -142,6 +144,8 @@ func readJournal(path string) (diskState, *stateJournal, bool, error) {
 			return saved, nil, false, errors.New("unknown journal record")
 		}
 		journal.head = record.Checksum
+		journal.records++
+		journal.bytesSinceSnapshot += decoder.InputOffset() - lastGood
 		lastGood = decoder.InputOffset()
 	}
 	return saved, journal, true, nil
@@ -192,5 +196,7 @@ func (j *stateJournal) append(record journalRecord) error {
 		return StorageError{err}
 	}
 	j.head = record.Checksum
+	j.records++
+	j.bytesSinceSnapshot += int64(len(data))
 	return nil
 }

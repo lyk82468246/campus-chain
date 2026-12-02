@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"math"
@@ -102,9 +103,22 @@ func CheckProofOfWork(header BlockHeader) bool {
 	return header.Hash == header.CalculateHash() && strings.HasPrefix(header.Hash, strings.Repeat("0", int(Difficulty)))
 }
 func mineBlock(block *Block) error {
+	return mineBlockContext(context.Background(), block)
+}
+func mineBlockContext(ctx context.Context, block *Block) error {
+	return searchProof(ctx, block, int(Difficulty))
+}
+func searchProof(ctx context.Context, block *Block, zeros int) error {
+	if zeros < 1 || zeros > 64 {
+		return errors.New("invalid proof target")
+	}
+	prefix := strings.Repeat("0", zeros)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		block.Header.Hash = block.Header.CalculateHash()
-		if CheckProofOfWork(block.Header) {
+		if strings.HasPrefix(block.Header.Hash, prefix) {
 			return nil
 		}
 		if block.Header.Nonce == math.MaxInt64 {

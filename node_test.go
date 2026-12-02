@@ -22,6 +22,7 @@ func testNode(t *testing.T, chain *Blockchain) (*Node, *httptest.Server) {
 	server := httptest.NewServer(node)
 	node.self = server.URL
 	t.Cleanup(server.Close)
+	t.Cleanup(func() { _ = node.Close() })
 	return node, server
 }
 func TestHandshakeAndLateJoinPoolSync(t *testing.T) {
@@ -93,8 +94,11 @@ func TestSyncStorageErrorAndRecovery(t *testing.T) {
 	if err := os.WriteFile(parent, []byte("file"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	node, err := NewNode(local, "", []string{server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
 	local.path = filepath.Join(parent, "state.json")
-	node, _ := NewNode(local, "", []string{server.URL})
 	response := httptest.NewRecorder()
 	node.ServeHTTP(response, httptest.NewRequest("POST", "/sync", strings.NewReader(`{}`)))
 	if response.Code != 503 || len(local.Blocks()) != 1 {

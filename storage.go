@@ -16,6 +16,10 @@ type StorageError struct{ Cause error }
 func (e StorageError) Error() string { return "storage unavailable; state was not updated" }
 func (e StorageError) Unwrap() error { return e.Cause }
 func saveState(path string, blocks []Block, pending []Transaction) error {
+	return writeAtomicJSON(path, diskState{ProtocolVersion, NetworkID, blocks, pending})
+}
+
+func writeAtomicJSON(path string, value any) error {
 	if path == "" {
 		return nil
 	}
@@ -27,7 +31,7 @@ func saveState(path string, blocks []Block, pending []Transaction) error {
 		return StorageError{err}
 	}
 	defer os.Remove(f.Name())
-	data := encode(diskState{ProtocolVersion, NetworkID, blocks, pending})
+	data := encode(value)
 	if _, err = f.Write(data); err != nil {
 		f.Close()
 		return StorageError{err}

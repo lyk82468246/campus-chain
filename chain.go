@@ -1,22 +1,25 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
 )
 
 type Blockchain struct {
-	mu          sync.RWMutex
-	blocks      []Block
-	pending     []Transaction
-	path        string
-	journal     *stateJournal
-	confirmed   State
-	projected   State
-	confirmedTx map[string]TransactionResult
-	accountTx   map[string][]string
-	pendingTx   map[string]Transaction
+	mu             sync.RWMutex
+	blocks         []Block
+	pending        []Transaction
+	path           string
+	journal        *stateJournal
+	confirmed      State
+	projected      State
+	confirmedTx    map[string]TransactionResult
+	accountTx      map[string][]string
+	pendingTx      map[string]Transaction
+	compactRecords int64
+	compactBytes   int64
 }
 
 func cloneState(s State) State {
@@ -38,7 +41,7 @@ func cloneBlocks(blocks []Block) []Block {
 	return result
 }
 func NewBlockchain(path string) (*Blockchain, error) {
-	c := &Blockchain{blocks: []Block{NewGenesisBlock()}, pending: []Transaction{}, path: path}
+	c := &Blockchain{blocks: []Block{NewGenesisBlock()}, pending: []Transaction{}, path: path, compactRecords: DefaultCompactRecords, compactBytes: DefaultCompactBytes}
 	if path != "" {
 		saved, journal, exists, err := readJournal(path)
 		if err != nil {
@@ -86,6 +89,12 @@ func (c *Blockchain) initializeJournal() error {
 	return nil
 }
 func (c *Blockchain) persist(record journalRecord) error {
+	return c.persistContext(context.Background(), record)
+}
+func (c *Blockchain) persistContext(ctx context.Context, record journalRecord) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if c.path == "" {
 		return nil
 	}
@@ -93,6 +102,14 @@ func (c *Blockchain) persist(record journalRecord) error {
 		if err := c.initializeJournal(); err != nil {
 			return err
 		}
+	}
+	if c.shouldCompactLocked() {
+		if _, err := c.compactLocked(); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return c.journal.append(record)
 }
@@ -229,8 +246,14 @@ func (c *Blockchain) Adopt(blocks []Block) (bool, error) {
 	return true, nil
 }
 func (c *Blockchain) Append(block Block) (bool, error) {
+	return c.appendContext(context.Background(), block)
+}
+func (c *Blockchain) appendContext(ctx context.Context, block Block) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if err := checkFutureTimestamp(block.Header.Timestamp, time.Now()); err != nil {
 		return false, err
 	}
@@ -240,7 +263,7 @@ func (c *Blockchain) Append(block Block) (bool, error) {
 	}
 	projected := cloneState(confirmed)
 	pending := validPool(projected, c.pending)
-	if err := c.persist(journalRecord{Kind: "block", Block: &block}); err != nil {
+	if err := c.persistContext(ctx, journalRecord{Kind: "block", Block: &block}); err != nil {
 		return false, err
 	}
 	c.blocks = append(c.blocks, cloneBlocks([]Block{block})[0])
@@ -252,6 +275,12 @@ func (c *Blockchain) Append(block Block) (bool, error) {
 	return true, nil
 }
 func (c *Blockchain) Mine(miner string) (Block, error) {
+	return c.MineContext(context.Background(), miner)
+}
+func (c *Blockchain) MineContext(ctx context.Context, miner string) (Block, error) {
+	if err := ctx.Err(); err != nil {
+		return Block{}, err
+	}
 	miner, err := normalizeAddress(miner)
 	if err != nil {
 		return Block{}, err
@@ -267,10 +296,10 @@ func (c *Blockchain) Mine(miner string) (Block, error) {
 	if err = checkFutureTimestamp(block.Header.Timestamp, time.Now()); err != nil {
 		return Block{}, err
 	}
-	if err = mineBlock(&block); err != nil {
+	if err = mineBlockContext(ctx, &block); err != nil {
 		return Block{}, err
 	}
-	if _, err = c.Append(block); err != nil {
+	if _, err = c.appendContext(ctx, block); err != nil {
 		return Block{}, err
 	}
 	return block, nil

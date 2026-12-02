@@ -29,18 +29,24 @@ type PeerHTTPError struct {
 func (e PeerHTTPError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.Status, e.Body) }
 
 func requestPeer(address string, value any, target any) error {
+	return requestJSON(context.Background(), peerClient, address, value, target)
+}
+func requestPeerContext(ctx context.Context, address string, value any, target any) error {
+	return requestJSON(ctx, peerClient, address, value, target)
+}
+func requestJSON(ctx context.Context, client *http.Client, address string, value any, target any) error {
 	method := http.MethodGet
 	var body io.Reader
 	if value != nil {
 		method = http.MethodPost
 		body = bytes.NewReader(encode(value))
 	}
-	req, err := http.NewRequest(method, address, body)
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	response, err := peerClient.Do(req)
+	response, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -80,25 +86,55 @@ type Handshake struct {
 	Peers   []string `json:"peers"`
 }
 type Node struct {
-	chain   *Blockchain
-	self    string
-	peerMu  sync.RWMutex
-	peers   map[string]bool
-	health  map[string]PeerHealth
-	removed map[string]bool
-	syncMu  sync.Mutex
+	chain        *Blockchain
+	self         string
+	peerMu       sync.RWMutex
+	peers        map[string]bool
+	health       map[string]PeerHealth
+	removed      map[string]bool
+	syncMu       sync.Mutex
+	peerPath     string
+	lastPeerSave time.Time
+	peerDirty    bool
+	mining       *miningManager
 }
 
 func NewNode(chain *Blockchain, self string, peers []string) (*Node, error) {
 	n := &Node{chain: chain, self: self, peers: map[string]bool{}, health: map[string]PeerHealth{}, removed: map[string]bool{}}
+	if chain.path != "" {
+		n.peerPath = chain.path + ".peers.json"
+	}
+	if err := n.loadPeers(); err != nil {
+		return nil, err
+	}
 	for _, address := range peers {
-		if err := n.addPeer(address); err != nil {
+		canonical, err := peerAddress(address)
+		if err != nil {
 			return nil, err
 		}
+		if canonical != self && !n.removed[canonical] {
+			n.peers[canonical] = true
+		}
 	}
+	if len(n.peers) > maxPeers {
+		return nil, errors.New("peer limit reached")
+	}
+	if err := n.FlushPeers(); err != nil {
+		return nil, err
+	}
+	n.mining = newMiningManager(func(ctx context.Context, miner string) (Block, error) {
+		block, err := chain.MineContext(ctx, miner)
+		if err == nil {
+			n.broadcastContext(ctx, "/receive-block", block)
+		}
+		return block, err
+	})
 	return n, nil
 }
 func (n *Node) addPeer(address string) error {
+	return n.registerPeer(address, false)
+}
+func (n *Node) registerPeer(address string, explicit bool) error {
 	address, err := peerAddress(address)
 	if err != nil {
 		return err
@@ -108,14 +144,20 @@ func (n *Node) addPeer(address string) error {
 	}
 	n.peerMu.Lock()
 	defer n.peerMu.Unlock()
-	if n.removed[address] {
+	if n.removed[address] && !explicit {
 		return errors.New("peer explicitly removed")
 	}
 	if len(n.peers) >= maxPeers && !n.peers[address] {
 		return errors.New("peer limit reached")
 	}
-	n.peers[address] = true
-	return nil
+	if n.peers[address] && !n.removed[address] {
+		return nil
+	}
+	peers := copyPeerSet(n.peers)
+	removed := copyPeerSet(n.removed)
+	peers[address] = true
+	delete(removed, address)
+	return n.commitPeersLocked(peers, removed)
 }
 func (n *Node) Peers() []string {
 	n.peerMu.RLock()
@@ -134,6 +176,9 @@ func compatible(hello Handshake) bool {
 	return hello.Version == ProtocolVersion && hello.Network == NetworkID && hello.Genesis == NewGenesisBlock().Header.Hash
 }
 func (n *Node) connect(address string) error {
+	return n.connectPeer(address, false)
+}
+func (n *Node) connectPeer(address string, explicit bool) error {
 	address, err := peerAddress(address)
 	if err != nil {
 		return err
@@ -145,11 +190,16 @@ func (n *Node) connect(address string) error {
 	if !compatible(hello) {
 		return errors.New("incompatible peer network")
 	}
-	if err = n.addPeer(address); err != nil {
+	if err = n.registerPeer(address, explicit); err != nil {
 		return err
 	}
 	for _, peer := range hello.Peers {
-		_ = n.addPeer(peer)
+		if err = n.addPeer(peer); err != nil {
+			var storage StorageError
+			if errors.As(err, &storage) {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -242,6 +292,10 @@ func (n *Node) synchronize(force bool) (SyncResult, error) {
 			continue
 		}
 		if err := n.connect(peer); err != nil {
+			var storage StorageError
+			if errors.As(err, &storage) {
+				return result, err
+			}
 			n.peerResult(peer, err)
 			continue
 		}
@@ -326,12 +380,21 @@ func (n *Node) autoSync(ctx context.Context, interval time.Duration) {
 	}
 }
 func (n *Node) broadcast(path string, value any) {
+	n.broadcastContext(context.Background(), path, value)
+}
+func (n *Node) broadcastContext(ctx context.Context, path string, value any) {
 	for _, peer := range n.Peers() {
+		if ctx.Err() != nil {
+			return
+		}
 		if !n.canTry(peer, time.Now()) {
 			continue
 		}
 		var result map[string]any
-		err := requestPeer(peer+path, value, &result)
+		err := requestPeerContext(ctx, peer+path, value, &result)
+		if ctx.Err() != nil {
+			return
+		}
 		var response PeerHTTPError
 		if errors.As(err, &response) && response.Status >= 400 && response.Status < 500 {
 			err = nil
@@ -362,8 +425,11 @@ func apiError(w http.ResponseWriter, err error) {
 	if errors.As(err, &storage) {
 		code = http.StatusServiceUnavailable
 	}
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrJobNotFound) {
 		code = http.StatusNotFound
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		code = http.StatusRequestTimeout
 	}
 	respond(w, code, map[string]string{"error": err.Error()})
 }
@@ -382,6 +448,15 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respond(w, 200, n.PeerHealth())
 		case path == "/transactions":
 			respond(w, 200, n.chain.Pending())
+		case path == "/mining":
+			respond(w, 200, n.mining.List())
+		case strings.HasPrefix(path, "/mining/"):
+			job, err := n.mining.Get(strings.TrimPrefix(path, "/mining/"))
+			if err != nil {
+				apiError(w, err)
+				return
+			}
+			respond(w, 200, job)
 		case strings.HasPrefix(path, "/transactions/"):
 			result, err := n.chain.Transaction(strings.TrimPrefix(path, "/transactions/"))
 			if err != nil {
@@ -460,8 +535,7 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			value.Address, err = peerAddress(value.Address)
 			if err == nil {
-				n.restorePeer(value.Address)
-				err = n.connect(value.Address)
+				err = n.connectPeer(value.Address, true)
 				n.peerResult(value.Address, err)
 			}
 		}
@@ -493,13 +567,28 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = decode(data, &value)
 		if err == nil {
 			var block Block
-			block, err = n.chain.Mine(value.Miner)
+			block, err = n.chain.MineContext(r.Context(), value.Miner)
 			result = block
 			if err == nil {
-				n.broadcast("/receive-block", block)
+				n.broadcastContext(r.Context(), "/receive-block", block)
 			}
 		}
 		code = 201
+	case "/compact":
+		var value struct{}
+		err = decode(data, &value)
+		if err == nil {
+			result, err = n.chain.Compact()
+		}
+	case "/mining":
+		var value struct {
+			Miner string `json:"miner"`
+		}
+		err = decode(data, &value)
+		if err == nil {
+			result, err = n.mining.Start(value.Miner)
+		}
+		code = http.StatusAccepted
 	case "/receive-block":
 		var block Block
 		err = decode(data, &block)
@@ -515,8 +604,17 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			result, err = n.Synchronize()
 		}
 	default:
-		respond(w, 404, map[string]string{"error": "not found"})
-		return
+		if strings.HasPrefix(path, "/mining/") && strings.HasSuffix(path, "/cancel") {
+			var value struct{}
+			err = decode(data, &value)
+			if err == nil {
+				id := strings.TrimSuffix(strings.TrimPrefix(path, "/mining/"), "/cancel")
+				result, err = n.mining.Cancel(id)
+			}
+		} else {
+			respond(w, 404, map[string]string{"error": "not found"})
+			return
+		}
 	}
 	if err != nil {
 		apiError(w, err)

@@ -34,6 +34,8 @@ func runNode(args []string) error {
 	advertise := flags.String("advertise", "", "reachable http://host:port for handshake")
 	data := flags.String("data", "", "state file; default data/course-v2/node-<port>.json")
 	interval := flags.Duration("sync-interval", 3*time.Second, "automatic sync interval; 0 disables")
+	compactRecords := flags.Int64("compact-records", DefaultCompactRecords, "compact before next append after this many events; 0 disables")
+	compactBytes := flags.Int64("compact-bytes", DefaultCompactBytes, "compact after this many journal bytes; 0 disables")
 	var peers peerFlags
 	flags.Var(&peers, "peer", "initial peer; repeatable")
 	if err := flags.Parse(args); err != nil {
@@ -68,19 +70,24 @@ func runNode(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err = chain.SetCompaction(*compactRecords, *compactBytes); err != nil {
+		return err
+	}
 	node, err := NewNode(chain, self, peers)
 	if err != nil {
 		return err
 	}
+	defer node.mining.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	syncDone := make(chan struct{})
 	go func() { defer close(syncDone); node.autoSync(ctx, *interval) }()
-	server := &http.Server{Handler: node, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	server := &http.Server{Handler: node, BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
 		<-ctx.Done()
+		node.mining.Close()
 		// Ownership must outlive every handler that can save state.
 		_ = server.Shutdown(context.Background())
 	}()
@@ -89,6 +96,9 @@ func runNode(args []string) error {
 	cancel()
 	<-shutdownDone
 	<-syncDone
+	if closeErr := node.Close(); closeErr != nil {
+		return closeErr
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -96,7 +106,7 @@ func runNode(args []string) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("commands: node, wallet, send, mine, balance, status, blocks, pending, peers, peer-health, add-peer, remove-peer, tx, history, sync, probe, demo")
+		return errors.New("commands: node, wallet, send, mine, mine-start, mine-status, mine-cancel, mining-jobs, compact, balance, status, blocks, pending, peers, peer-health, add-peer, remove-peer, tx, history, sync, probe, demo")
 	}
 	command := args[0]
 	args = args[1:]
@@ -120,6 +130,8 @@ func run(args []string) error {
 	hash := flags.String("hash", "", "transaction hash")
 	historyOffset := flags.Int("offset", 0, "history page offset")
 	limit := flags.Int("limit", 50, "history page limit, maximum 100")
+	jobID := flags.String("job", "", "mining job id")
+	timeout := flags.Duration("timeout", 30*time.Second, "mine/compact request timeout")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -167,7 +179,39 @@ func run(args []string) error {
 			return err
 		}
 	case "mine":
-		if err := requestPeer(*node+"/mine", map[string]string{"miner": *address}, &result); err != nil {
+		if *timeout <= 0 {
+			return errors.New("timeout must be positive")
+		}
+		root, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		ctx, cancel := context.WithTimeout(root, *timeout)
+		defer cancel()
+		if err := requestJSON(ctx, &http.Client{Timeout: *timeout}, *node+"/mine", map[string]string{"miner": *address}, &result); err != nil {
+			return err
+		}
+	case "mine-start":
+		if err := requestPeer(*node+"/mining", map[string]string{"miner": *address}, &result); err != nil {
+			return err
+		}
+	case "mine-status":
+		if err := requestPeer(*node+"/mining/"+*jobID, nil, &result); err != nil {
+			return err
+		}
+	case "mine-cancel":
+		if err := requestPeer(*node+"/mining/"+*jobID+"/cancel", struct{}{}, &result); err != nil {
+			return err
+		}
+	case "mining-jobs":
+		if err := requestPeer(*node+"/mining", nil, &result); err != nil {
+			return err
+		}
+	case "compact":
+		if *timeout <= 0 {
+			return errors.New("timeout must be positive")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+		defer cancel()
+		if err := requestJSON(ctx, &http.Client{Timeout: *timeout}, *node+"/compact", struct{}{}, &result); err != nil {
 			return err
 		}
 	case "balance":
