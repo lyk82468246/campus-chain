@@ -79,16 +79,17 @@ def run():
             wallet_file = folder / "bob.json"
             bob = cli("wallet", "--file", str(wallet_file))
             # Python mining and signature, Go receives and mines the transaction.
-            request(urls[0] + "/mine", {"miner": alice["address"]})
-            transaction = sign_transaction(alice["private_key"], bob["address"], 12, 0)
+            request(urls[0] + "/mine", {"miner": alice["address"].upper()})
+            transaction = sign_transaction(alice["private_key"], bob["address"].upper(), 12, 0)
             request(urls[0] + "/transactions", transaction)
-            request(urls[1] + "/mine", {"miner": alice["address"]})
+            request(urls[1] + "/mine", {"miner": alice["address"].upper()})
             require(all(request(url + "/accounts/" + bob["address"])["balance"] == 12 for url in urls), "Python-to-Go transfer failed")
             # Go signs with its wallet; Python verifies and mines.
-            cli("send", "--node", urls[1], "--file", str(wallet_file), "--to", alice["address"], "--amount", "5")
+            cli("send", "--node", urls[1], "--file", str(wallet_file), "--to", alice["address"].upper(), "--amount", "5")
             request(urls[0] + "/mine", {"miner": bob["address"]})
             for url in urls:
                 require(request(url + "/accounts/" + alice["address"])["balance"] == 93, "Alice state mismatch")
+                require(request(url + "/accounts/" + alice["address"].upper())["balance"] == 93, "uppercase account mismatch")
                 require(request(url + "/accounts/" + bob["address"])["balance"] == 57, "Bob state mismatch")
                 try:
                     request(url + "/transactions", transaction)
@@ -101,6 +102,14 @@ def run():
                     raise RuntimeError("malformed chain accepted")
                 except HTTPError as error:
                     require(error.code == 400, "incorrect invalid-chain error")
+            overflow_chain = request(urls[0] + "/chain")
+            overflow_chain[-1]["timestamp"] = 2**63
+            for url in urls:
+                try:
+                    request(url + "/receive-chain", overflow_chain)
+                    raise RuntimeError("integer overflow chain accepted")
+                except HTTPError as error:
+                    require(error.code == 400, "incorrect integer overflow error")
             stop(2)
             request(urls[0] + "/mine", {"miner": alice["address"]})
             start(2)

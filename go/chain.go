@@ -125,7 +125,7 @@ func sign(seed, recipient string, amount, nonce int64) (Transaction, error) {
 		return Transaction{}, errors.New("invalid private key")
 	}
 	key := ed25519.NewKeyFromSeed(raw)
-	tx := Transaction{Amount: amount, Nonce: nonce, Recipient: recipient, Sender: hex.EncodeToString(key.Public().(ed25519.PublicKey))}
+	tx := Transaction{Amount: amount, Nonce: nonce, Recipient: strings.ToLower(recipient), Sender: hex.EncodeToString(key.Public().(ed25519.PublicKey))}
 	tx.Signature = hex.EncodeToString(ed25519.Sign(key, canonical(unsigned(tx))))
 	return tx, nil
 }
@@ -142,10 +142,11 @@ func (s State) apply(tx Transaction) error {
 	if tx.Amount <= 0 || tx.Nonce < 0 || tx.Nonce == math.MaxInt64 {
 		return errors.New("invalid amount or nonce")
 	}
-	if tx.Nonce != s.Nonces[tx.Sender] {
+	sender, recipient := strings.ToLower(tx.Sender), strings.ToLower(tx.Recipient)
+	if tx.Nonce != s.Nonces[sender] {
 		return errors.New("incorrect account nonce")
 	}
-	if s.Balances[tx.Sender] < tx.Amount {
+	if s.Balances[sender] < tx.Amount {
 		return errors.New("insufficient balance")
 	}
 	key, _ := hex.DecodeString(tx.Sender)
@@ -153,12 +154,12 @@ func (s State) apply(tx Transaction) error {
 	if err != nil || !ed25519.Verify(key, canonical(unsigned(tx)), signature) {
 		return errors.New("invalid signature")
 	}
-	if tx.Sender != tx.Recipient && s.Balances[tx.Recipient] > math.MaxInt64-tx.Amount {
+	if sender != recipient && s.Balances[recipient] > math.MaxInt64-tx.Amount {
 		return errors.New("balance overflow")
 	}
-	s.Balances[tx.Sender] -= tx.Amount
-	s.Balances[tx.Recipient] += tx.Amount
-	s.Nonces[tx.Sender]++
+	s.Balances[sender] -= tx.Amount
+	s.Balances[recipient] += tx.Amount
+	s.Nonces[sender]++
 	return nil
 }
 func validate(blocks []Block) (State, error) {
@@ -181,10 +182,11 @@ func validate(blocks []Block) (State, error) {
 				return s, err
 			}
 		}
-		if s.Balances[b.Miner] > math.MaxInt64-reward {
+		miner := strings.ToLower(b.Miner)
+		if s.Balances[miner] > math.MaxInt64-reward {
 			return s, errors.New("reward overflow")
 		}
-		s.Balances[b.Miner] += reward
+		s.Balances[miner] += reward
 	}
 	return s, nil
 }
@@ -302,6 +304,7 @@ func (c *Chain) mine(miner string) (Block, error) {
 	if !addressValid(miner) {
 		return Block{}, errors.New("invalid miner address")
 	}
+	miner = strings.ToLower(miner)
 	c.mu.Lock()
 	base := clone(c.Blocks)
 	txs := append([]Transaction{}, c.Pending...)
@@ -315,6 +318,9 @@ func (c *Chain) mine(miner string) (Block, error) {
 	}
 	block := Block{Height: int64(len(base)), PreviousHash: hash(base[len(base)-1]), Timestamp: stamp, Miner: miner, Transactions: txs}
 	for !strings.HasPrefix(hash(block), strings.Repeat("0", difficulty)) {
+		if block.Nonce == math.MaxInt64 {
+			return Block{}, errors.New("mining nonce exhausted")
+		}
 		block.Nonce++
 	}
 	ok, err := c.adopt(append(base, block))
@@ -336,6 +342,7 @@ type Account struct {
 }
 
 func (c *Chain) account(address string) Account {
+	address = strings.ToLower(address)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, _ := validate(c.Blocks)

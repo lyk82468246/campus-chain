@@ -64,7 +64,7 @@ type Node struct {
 	syncMu   sync.Mutex
 }
 
-func (n *Node) synchronize() bool {
+func (n *Node) synchronize() (bool, error) {
 	n.syncMu.Lock()
 	defer n.syncMu.Unlock()
 	adopted := false
@@ -73,12 +73,16 @@ func (n *Node) synchronize() bool {
 		if request(peer+"/chain", nil, &blocks) == nil {
 			ok, err := n.chain.adopt(blocks)
 			if err != nil {
+				var storage StorageError
+				if errors.As(err, &storage) {
+					return adopted, err
+				}
 				log.Print(err)
 			}
 			adopted = adopted || ok
 		}
 	}
-	return adopted
+	return adopted, nil
 }
 func (n *Node) broadcast(path string, value any) {
 	for _, peer := range n.peers {
@@ -176,7 +180,8 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var value map[string]any
 		err = strictJSON(data, &value)
 		if err == nil {
-			ok := n.synchronize()
+			var ok bool
+			ok, err = n.synchronize()
 			result = map[string]any{"adopted": ok, "height": len(n.chain.snapshot()) - 1}
 		}
 	default:
@@ -229,7 +234,9 @@ func run(args []string) error {
 					case <-done:
 						return
 					case <-timer.C:
-						n.synchronize()
+						if _, err := n.synchronize(); err != nil {
+							log.Print(err)
+						}
 					}
 				}
 			}()

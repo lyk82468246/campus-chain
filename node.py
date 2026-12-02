@@ -31,8 +31,12 @@ def serve(port, path, peers, sync_interval=3):
         with sync_lock:
             for peer in peers:
                 try:
-                    adopted = chain.adopt(request(peer + "/chain")) or adopted
+                    candidate = request(peer + "/chain")
                 except (URLError, TimeoutError, OSError, ValueError):
+                    continue
+                try:
+                    adopted = chain.adopt(candidate) or adopted
+                except ValueError:
                     continue
         return adopted
 

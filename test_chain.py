@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chain import Chain, digest, sign_transaction, validate_chain, wallet
+from chain import Chain, MAX_INT, apply_transaction, digest, sign_transaction, validate_chain, wallet
 
 
 class ChainTests(unittest.TestCase):
@@ -80,6 +80,37 @@ class ChainTests(unittest.TestCase):
         block["miner"] = "invalid"
         with self.assertRaises(ValueError):
             self.chain.adopt(blocks + [block])
+
+    def test_protocol_integer_bounds(self):
+        for field in ("height", "timestamp", "nonce"):
+            blocks = self.chain.snapshot()
+            blocks[1][field] = MAX_INT + 1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate_chain(blocks)
+        for amount, nonce in ((MAX_INT + 1, 0), (1, MAX_INT)):
+            with self.assertRaises(ValueError):
+                self.chain.submit(self.tx(amount, nonce))
+        tx = self.tx(1)
+        balances = {self.a["address"]: 50, self.b["address"]: MAX_INT}
+        with self.assertRaisesRegex(ValueError, "overflow"):
+            apply_transaction(tx, balances, {})
+        self.assertEqual(balances[self.a["address"]], 50)
+
+    def test_case_insensitive_accounts_and_legacy_rewards(self):
+        blocks = self.chain.snapshot()
+        blocks[1]["miner"] = self.a["address"].upper()
+        blocks[1]["nonce"] = 0
+        while not digest(blocks[1]).startswith("000"):
+            blocks[1]["nonce"] += 1
+        restored = Chain()
+        restored.adopt(blocks)
+        self.assertEqual(restored.account(self.a["address"].upper())["balance"], 50)
+        tx = sign_transaction(self.a["private_key"], self.b["address"].upper(), 12, 0)
+        self.assertEqual(tx["recipient"], self.b["address"])
+        restored.submit(tx)
+        restored.mine(self.a["address"].upper())
+        self.assertEqual(restored.account(self.a["address"])["balance"], 88)
+        self.assertEqual(restored.account(self.b["address"].upper())["balance"], 12)
 
 
 if __name__ == "__main__":

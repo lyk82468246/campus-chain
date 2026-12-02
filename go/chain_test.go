@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -169,5 +171,54 @@ func TestPythonProtocolVectors(t *testing.T) {
 	}
 	if _, err = validate(vector.Blocks); err != nil {
 		t.Fatal("Python chain rejected", err)
+	}
+}
+
+func TestAccountCaseAndOverflow(t *testing.T) {
+	c, a, b := testChain(t)
+	blocks := c.snapshot()
+	blocks[1].Miner = strings.ToUpper(a.Address)
+	blocks[1].Nonce = 0
+	for !strings.HasPrefix(hash(blocks[1]), "000") {
+		blocks[1].Nonce++
+	}
+	restored, _ := newChain("")
+	if _, err := restored.adopt(blocks); err != nil {
+		t.Fatal(err)
+	}
+	if restored.account(a.Address).Balance != 50 || restored.account(strings.ToUpper(a.Address)).Balance != 50 {
+		t.Fatal("legacy uppercase reward inaccessible")
+	}
+	tx, err := sign(a.PrivateKey, strings.ToUpper(b.Address), 12, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tx.Recipient != b.Address {
+		t.Fatal("recipient not normalized")
+	}
+	if _, err = restored.submit(tx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = restored.mine(strings.ToUpper(a.Address)); err != nil {
+		t.Fatal(err)
+	}
+	if restored.account(a.Address).Balance != 88 || restored.account(strings.ToUpper(b.Address)).Balance != 12 {
+		t.Fatal("case changed balance")
+	}
+	state := State{map[string]int64{a.Address: 50, b.Address: math.MaxInt64}, map[string]int64{}}
+	tx, _ = sign(a.PrivateKey, b.Address, 1, 0)
+	if state.apply(tx) == nil {
+		t.Fatal("overflow accepted")
+	}
+	if state.Balances[a.Address] != 50 {
+		t.Fatal("rejected transaction changed state")
+	}
+	tx, _ = sign(a.PrivateKey, b.Address, 1, math.MaxInt64)
+	if state.apply(tx) == nil {
+		t.Fatal("nonce overflow accepted")
+	}
+	var block Block
+	if strictJSON([]byte(`{"height":1,"miner":"","nonce":0,"previous_hash":"","timestamp":9223372036854775808,"transactions":[]}`), &block) == nil {
+		t.Fatal("timestamp overflow accepted")
 	}
 }

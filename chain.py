@@ -14,6 +14,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 DIFFICULTY = 3  # leading hexadecimal zeros; fixed for the whole network
 REWARD = 50
 MAX_TRANSACTIONS = 100
+MAX_INT = 2**63 - 1
+
+
+def protocol_integer(value, minimum=0, maximum=MAX_INT):
+    return type(value) is int and minimum <= value <= maximum
 
 
 def encoded(value):
@@ -43,7 +48,7 @@ def address_valid(value):
 def sign_transaction(private_key, recipient, amount, nonce):
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(private_key))
     tx = {"sender": key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex(),
-          "recipient": recipient, "amount": amount, "nonce": nonce}
+          "recipient": recipient.lower(), "amount": amount, "nonce": nonce}
     return dict(tx, signature=key.sign(encoded(tx)).hex())
 
 
@@ -57,8 +62,9 @@ def apply_transaction(tx, balances, nonces):
     sender, recipient, amount, nonce = (tx[k] for k in ("sender", "recipient", "amount", "nonce"))
     if not address_valid(sender) or not address_valid(recipient):
         raise ValueError("invalid address")
-    if type(amount) is not int or amount <= 0 or type(nonce) is not int or nonce < 0:
-        raise ValueError("amount must be a positive integer and nonce a nonnegative integer")
+    if not protocol_integer(amount, 1) or not protocol_integer(nonce, maximum=MAX_INT - 1):
+        raise ValueError("amount or account nonce outside protocol integer range")
+    sender, recipient = sender.lower(), recipient.lower()
     if nonce != nonces.get(sender, 0):
         raise ValueError("incorrect account nonce")
     if balances.get(sender, 0) < amount:
@@ -68,6 +74,8 @@ def apply_transaction(tx, balances, nonces):
         Ed25519PublicKey.from_public_bytes(bytes.fromhex(sender)).verify(bytes.fromhex(tx["signature"]), encoded(body))
     except (InvalidSignature, ValueError, TypeError):
         raise ValueError("invalid signature") from None
+    if sender != recipient and balances.get(recipient, 0) > MAX_INT - amount:
+        raise ValueError("balance overflow")
     balances[sender] = balances.get(sender, 0) - amount
     balances[recipient] = balances.get(recipient, 0) + amount
     nonces[sender] = nonce + 1
@@ -80,11 +88,11 @@ def validate_chain(blocks):
     for height, block in enumerate(blocks[1:], 1):
         if not isinstance(block, dict) or set(block) != set(GENESIS):
             raise ValueError("invalid block fields")
-        if type(block["height"]) is not int or block["height"] != height or block["previous_hash"] != digest(blocks[height - 1]):
+        if not protocol_integer(block["height"]) or block["height"] != height or block["previous_hash"] != digest(blocks[height - 1]):
             raise ValueError("broken block link")
-        if type(block["timestamp"]) is not int or block["timestamp"] < blocks[height - 1]["timestamp"]:
+        if not protocol_integer(block["timestamp"]) or block["timestamp"] < blocks[height - 1]["timestamp"]:
             raise ValueError("invalid timestamp")
-        if type(block["nonce"]) is not int or block["nonce"] < 0 or not digest(block).startswith("0" * DIFFICULTY):
+        if not protocol_integer(block["nonce"]) or not digest(block).startswith("0" * DIFFICULTY):
             raise ValueError("invalid proof of work")
         if not address_valid(block["miner"]):
             raise ValueError("invalid miner address")
@@ -92,7 +100,10 @@ def validate_chain(blocks):
             raise ValueError("invalid transaction list")
         for tx in block["transactions"]:
             apply_transaction(tx, balances, nonces)
-        balances[block["miner"]] = balances.get(block["miner"], 0) + REWARD
+        miner = block["miner"].lower()
+        if balances.get(miner, 0) > MAX_INT - REWARD:
+            raise ValueError("reward overflow")
+        balances[miner] = balances.get(miner, 0) + REWARD
     return balances, nonces
 
 
@@ -118,6 +129,7 @@ class Chain:
             return copy.deepcopy(self.blocks)
 
     def account(self, address):
+        address = address.lower()
         with self.lock:
             balances, nonces = validate_chain(self.blocks)
             confirmed_nonce = nonces.get(address, 0)
@@ -167,12 +179,15 @@ class Chain:
     def mine(self, miner):
         if not address_valid(miner):
             raise ValueError("invalid miner address")
+        miner = miner.lower()
         with self.lock:
             base = self.snapshot()
             block = {"height": len(base), "previous_hash": digest(base[-1]),
                      "timestamp": max(int(time.time()), base[-1]["timestamp"]),
                      "transactions": copy.deepcopy(self.pending[:MAX_TRANSACTIONS]), "miner": miner, "nonce": 0}
         while not digest(block).startswith("0" * DIFFICULTY):
+            if block["nonce"] == MAX_INT:
+                raise ValueError("mining nonce exhausted")
             block["nonce"] += 1
         if not self.adopt(base + [block]):
             raise ValueError("chain advanced during mining; retry")
