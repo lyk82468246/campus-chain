@@ -58,6 +58,12 @@ func runNode(args []string) error {
 	if *data == "" {
 		*data = filepath.Join("data", "course-v2", fmt.Sprintf("node-%d.json", listener.Addr().(*net.TCPAddr).Port))
 	}
+	lease, err := acquireStateLease(*data)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	*data = lease.Path
 	chain, err := NewBlockchain(*data)
 	if err != nil {
 		return err
@@ -68,16 +74,21 @@ func runNode(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	go node.autoSync(ctx, *interval)
+	syncDone := make(chan struct{})
+	go func() { defer close(syncDone); node.autoSync(ctx, *interval) }()
 	server := &http.Server{Handler: node, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
+		// Ownership must outlive every handler that can save state.
+		_ = server.Shutdown(context.Background())
 	}()
 	log.Printf("Course chain v%d: %s; state=%s", ProtocolVersion, self, *data)
 	err = server.Serve(listener)
+	cancel()
+	<-shutdownDone
+	<-syncDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

@@ -11,10 +11,10 @@
 | 交易池 | `chain.go` 的 Submit、MergePool、validPool | 重放、透支、依赖合并、重启恢复测试 |
 | HASH、Merkle 根 | `encoding.go`、`block.go` | 空树、单叶、奇数叶、顺序与错误根测试 |
 | 公私钥 | `wallet.go` 的 ECDSA P-256；`transaction.go` 签名验证 | 伪造签名、钱包与签名转账测试 |
-| 文件存储，节点隔离 | `storage.go`、node 的 `--data` | 持久化、旧格式拒绝、失败不改内存；demo 独立文件 |
+| 文件存储，节点隔离 | `storage.go`、`state_lock*.go`、node 的 `--data` | 持久化、进程独占、终止后解锁、旧格式拒绝、失败不改内存 |
 | PoW，可用指令触发 | `block.go` 的 mineBlock；CLI `mine` | PoW 校验及活动挖矿请求期间查询测试 |
 | 启动 flag、挖矿、交易指令 | `main.go` | node、wallet、send、mine、balance 等 CLI |
-| 区块同步 | `node.go` 的 Synchronize、fetchChain、/receive-block | 单块广播、跨页追赶、离线恢复 |
+| 区块同步 | `node.go` 的 Synchronize、fetchChain、/receive-block | 单块广播、跨页追赶、离线和模拟分区恢复 |
 | 交易同步 | `node.go` 的 /transactions、/receive-transaction、Synchronize | 广播后才启动第三节点，验证其获得未确认交易 |
 | 多端口三节点或 P2P | `node.go`、`demo.go`、`start-nodes.ps1` | 三个独立进程、握手交换邻居、链头一致 |
 | 无需界面 | CLI 与 JSON API | 当前无前端依赖 |

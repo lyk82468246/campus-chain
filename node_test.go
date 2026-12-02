@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -211,5 +212,88 @@ func TestCLIWalletTransferAndQueries(t *testing.T) {
 	}
 	if balance(t, chain, bob.Address) != 12 || balance(t, chain, alice.Address) != 88 {
 		t.Fatal("CLI transfer failed")
+	}
+}
+
+func TestPartitionRecoveryRestoresOrphanTransfer(t *testing.T) {
+	first, alice, bob := setupChain(t)
+	second, _ := NewBlockchain("")
+	isolated, _ := NewBlockchain("")
+	if _, err := second.Adopt(first.Blocks()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := isolated.Adopt(first.Blocks()); err != nil {
+		t.Fatal(err)
+	}
+	a, serverA := testNode(t, first)
+	b, serverB := testNode(t, second)
+	c, _ := NewNode(isolated, "", []string{serverA.URL})
+	var partition atomic.Bool
+	partition.Store(true)
+	serverC := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if partition.Load() {
+			respond(w, 503, map[string]string{"error": "partitioned"})
+			return
+		}
+		c.ServeHTTP(w, r)
+	}))
+	defer serverC.Close()
+	c.self = serverC.URL
+	for _, pair := range []struct {
+		node *Node
+		url  string
+	}{{a, serverB.URL}, {a, serverC.URL}, {b, serverA.URL}, {b, serverC.URL}} {
+		if err := pair.node.addPeer(pair.url); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orphan := transfer(t, alice, bob.Address, 12, 0)
+	if err := isolated.Submit(orphan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := isolated.Mine(bob.Address); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := first.Mine(alice.Address); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.Synchronize(); err != nil {
+		t.Fatal(err)
+	}
+	if first.Latest().Header.Hash == isolated.Latest().Header.Hash {
+		t.Fatal("test did not create divergent branches")
+	}
+	// The isolated node does not initiate requests while the link is down.
+	if first.Latest().Header.Hash != second.Latest().Header.Hash || len(first.Pending()) != 0 {
+		t.Fatal("partition leaked branch or transaction")
+	}
+	partition.Store(false)
+	if result, err := c.Synchronize(); err != nil || !result.Adopted {
+		t.Fatal(result, err)
+	}
+	if len(isolated.Pending()) != 1 || isolated.Pending()[0].Hash != orphan.Hash || isolated.Pending()[0].Type != "transfer" {
+		t.Fatal("orphan transfer not restored, or coinbase restored")
+	}
+	if _, err := a.Synchronize(); err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Pending()) != 1 {
+		t.Fatal("restored transaction not shared")
+	}
+	confirmed, err := first.Mine(bob.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range []*Node{b, c} {
+		if _, err = node.Synchronize(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, chain := range []*Blockchain{first, second, isolated} {
+		if chain.Latest().Header.Hash != confirmed.Header.Hash || len(chain.Pending()) != 0 || balance(t, chain, alice.Address) != 138 || balance(t, chain, bob.Address) != 62 {
+			t.Fatal("partition recovery state differs")
+		}
 	}
 }

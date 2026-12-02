@@ -37,10 +37,16 @@ func NewBlockchain(path string) (*Blockchain, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = checkFutureTimestamp(chain.blocks[len(chain.blocks)-1].Header.Timestamp, time.Now()); err != nil {
+		return nil, err
+	}
 	if len(chain.pending) > MaxPending {
 		return nil, errors.New("stored transaction pool too large")
 	}
 	for _, tx := range chain.pending {
+		if err = checkFutureTimestamp(tx.Timestamp, time.Now()); err != nil {
+			return nil, err
+		}
 		if err = state.apply(tx); err != nil {
 			return nil, err
 		}
@@ -64,6 +70,9 @@ func (c *Blockchain) Latest() Block { blocks := c.Blocks(); return blocks[len(bl
 func (c *Blockchain) Submit(tx Transaction) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := checkFutureTimestamp(tx.Timestamp, time.Now()); err != nil {
+		return err
+	}
 	if len(c.pending) >= MaxPending {
 		return errors.New("transaction pool full")
 	}
@@ -122,7 +131,14 @@ func (c *Blockchain) MergePool(candidates []Transaction) error {
 	if err != nil {
 		return err
 	}
-	pending := validPool(state, append(append([]Transaction{}, c.pending...), candidates...))
+	admitted := []Transaction{}
+	now := time.Now()
+	for _, tx := range candidates {
+		if checkFutureTimestamp(tx.Timestamp, now) == nil {
+			admitted = append(admitted, tx)
+		}
+	}
+	pending := validPool(state, append(append([]Transaction{}, c.pending...), admitted...))
 	if string(encode(pending)) == string(encode(c.pending)) {
 		return nil
 	}
@@ -135,6 +151,11 @@ func (c *Blockchain) MergePool(candidates []Transaction) error {
 func (c *Blockchain) Adopt(blocks []Block) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if len(blocks) > 0 {
+		if err := checkFutureTimestamp(blocks[len(blocks)-1].Header.Timestamp, time.Now()); err != nil {
+			return false, err
+		}
+	}
 	state, err := validateChain(blocks)
 	if err != nil {
 		return false, err
@@ -168,6 +189,9 @@ func (c *Blockchain) Mine(miner string) (Block, error) {
 		pending = pending[:MaxTransfers]
 	}
 	block := NewBlock(base[len(base)-1], miner, pending, time.Now().Unix())
+	if err = checkFutureTimestamp(block.Header.Timestamp, time.Now()); err != nil {
+		return Block{}, err
+	}
 	if err = mineBlock(&block); err != nil {
 		return Block{}, err
 	}
