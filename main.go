@@ -1,0 +1,191 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type peerFlags []string
+
+func (p *peerFlags) String() string { return strings.Join(*p, ",") }
+func (p *peerFlags) Set(value string) error {
+	address, err := peerAddress(value)
+	if err == nil {
+		*p = append(*p, address)
+	}
+	return err
+}
+
+func runNode(args []string) error {
+	flags := flag.NewFlagSet("node", flag.ContinueOnError)
+	host := flags.String("host", "127.0.0.1", "listening interface")
+	port := flags.Int("port", 9001, "listening port")
+	advertise := flags.String("advertise", "", "reachable http://host:port for handshake")
+	data := flags.String("data", "", "state file; default data/course-v2/node-<port>.json")
+	interval := flags.Duration("sync-interval", 3*time.Second, "automatic sync interval; 0 disables")
+	var peers peerFlags
+	flags.Var(&peers, "peer", "initial peer; repeatable")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *interval < 0 || (*interval > 0 && *interval < time.Millisecond) {
+		return errors.New("sync interval must be zero or at least 1ms")
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(*host, strconv.Itoa(*port)))
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	self := *advertise
+	if self == "" {
+		self = "http://" + listener.Addr().String()
+	}
+	self, err = peerAddress(self)
+	if err != nil {
+		return err
+	}
+	if *data == "" {
+		*data = filepath.Join("data", "course-v2", fmt.Sprintf("node-%d.json", listener.Addr().(*net.TCPAddr).Port))
+	}
+	chain, err := NewBlockchain(*data)
+	if err != nil {
+		return err
+	}
+	node, err := NewNode(chain, self, peers)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	go node.autoSync(ctx, *interval)
+	server := &http.Server{Handler: node, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	log.Printf("Course chain v%d: %s; state=%s", ProtocolVersion, self, *data)
+	err = server.Serve(listener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+func run(args []string) error {
+	if len(args) == 0 {
+		return errors.New("commands: node, wallet, send, mine, balance, status, blocks, pending, peers, add-peer, sync, demo")
+	}
+	command := args[0]
+	args = args[1:]
+	if command == "node" {
+		return runNode(args)
+	}
+	if command == "demo" {
+		return runDemo(args)
+	}
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	node := flags.String("node", "http://127.0.0.1:9001", "node origin")
+	file := flags.String("file", "wallets/course-wallet.json", "wallet file")
+	address := flags.String("address", "", "account or reward address")
+	to := flags.String("to", "", "recipient")
+	amount := flags.Int64("amount", 0, "integer transfer amount")
+	peer := flags.String("peer", "", "peer origin")
+	offset := flags.Int("from", 0, "block page start")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	var result any
+	switch command {
+	case "wallet":
+		wallet, err := newWallet()
+		if err != nil {
+			return err
+		}
+		if err = os.MkdirAll(filepath.Dir(*file), 0700); err != nil {
+			return err
+		}
+		f, err := os.OpenFile(*file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(encode(wallet))
+		closeErr := f.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		result = map[string]string{"address": wallet.Address, "saved_to": *file}
+	case "send":
+		data, err := os.ReadFile(*file)
+		if err != nil {
+			return err
+		}
+		var wallet Wallet
+		if err = decode(data, &wallet); err != nil {
+			return err
+		}
+		var account Account
+		if err = requestPeer(*node+"/accounts/"+wallet.Address, nil, &account); err != nil {
+			return err
+		}
+		tx, err := newTransfer(wallet, *to, *amount, account.NextNonce)
+		if err != nil {
+			return err
+		}
+		if err = requestPeer(*node+"/transactions", tx, &result); err != nil {
+			return err
+		}
+	case "mine":
+		if err := requestPeer(*node+"/mine", map[string]string{"miner": *address}, &result); err != nil {
+			return err
+		}
+	case "balance":
+		if err := requestPeer(*node+"/accounts/"+*address, nil, &result); err != nil {
+			return err
+		}
+	case "blocks":
+		if err := requestPeer(fmt.Sprintf("%s/blocks?from=%d", *node, *offset), nil, &result); err != nil {
+			return err
+		}
+	case "status", "pending", "peers":
+		path := command
+		if path == "pending" {
+			path = "transactions"
+		}
+		if err := requestPeer(*node+"/"+path, nil, &result); err != nil {
+			return err
+		}
+	case "add-peer":
+		if err := requestPeer(*node+"/peers", map[string]string{"address": *peer}, &result); err != nil {
+			return err
+		}
+	case "sync":
+		if err := requestPeer(*node+"/sync", struct{}{}, &result); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unknown command: %s", command)
+	}
+	fmt.Println(string(encode(result)))
+	return nil
+}
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
