@@ -32,3 +32,19 @@
 诊断改动的 `go vet ./...`、全套 `go test ./...` 和构建通过。三秒三节点回归演示（200 ms 出块间隔）通过，新增 13 个块、最终高度 16，结果目录为 `data/course-v2/demos/run-2219791052/`。这些结果仅验证诊断改动与短时基本流程。
 
 后续若重新进行长测，应使用这份诊断构建，保留节点日志；若再次发生 503，即可确定操作和 Windows 错误。一次成功的短时恢复不能替代七小时长测通过。
+
+## 官方资料交叉核查（2026-12-03）
+
+微软 [CreateFile 文档](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea) 明确规定：已有句柄的共享模式与后续请求不兼容时，打开失败并返回 ERROR_SHARING_VIOLATION；已有句柄即使只有读取权限，若未允许 FILE_SHARE_WRITE，仍会阻止后来请求写入权限的打开。ERROR_SHARING_VIOLATION 的数值为 32，见 [Windows 错误码](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-)。
+
+本机 Go 1.27.3 的 `src/syscall/syscall_windows.go` 确认：`os.OpenFile(..., O_RDWR, ...)` 经 syscall.Open 请求 GENERIC_READ | GENERIC_WRITE，共享标志为 FILE_SHARE_READ | FILE_SHARE_WRITE。当前追加流程每块重新打开文件，因此可能与外部临时打开产生竞争。设置本方的共享标志无法撤销其他句柄不允许写入的限制。FILE_SHARE_DELETE 关系到删除/改名，不是解决普通追加共享冲突的充分条件。
+
+Go 官方工具链的 [robustio 实现](https://go.dev/src/cmd/internal/robustio/robustio_flaky.go) 对部分可重试文件操作采用约两秒上限的退避；本机 `src/cmd/internal/robustio/robustio_windows.go` 将 ACCESS_DENIED、FILE_NOT_FOUND、SHARING_VIOLATION 归为可能短暂的错误。Go 的 [官方修复记录](https://go.googlesource.com/go/+/093049b3709eda7537ece92a2991918cf53782d6) 也记录了其他进程（如杀毒软件）打开文件导致 Windows 改名失败的情况。这支持存在短暂文件占用这一机制，但改名案例不能直接证明本次追加失败的原因。
+
+`Sync` 也不能排除：本机 Go 的 Fsync 调用 FlushFileBuffers；微软 [FlushFileBuffers 文档](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers) 说明失败需读取具体系统错误。原始通用 503 并不能区分打开失败和同步失败。
+
+依据上述资料补充只读观察者测试：用 GENERIC_READ + FILE_SHARE_READ 打开账本时，追加稳定返回错误 32；加入 FILE_SHARE_WRITE 后追加成功。两种情况释放句柄并重新加载均正常。该对照比独占锁更接近普通读取程序的共享冲突机制，但未实际模拟 WPS 的内部实现，也未证明其打开参数。
+
+下一次定位应保留错误操作和系统错误码，必要时用微软 [Process Monitor](https://learn.microsoft.com/en-us/sysinternals/downloads/procmon) 按本次测试目录过滤全部进程的文件事件，将失败操作与其他进程打开/关闭记录关联；不要只过滤节点进程，否则会丢掉外部占用线索。使用过滤和大小限制，避免长时间全系统跟踪产生巨量日志。微软 [Handle](https://learn.microsoft.com/en-us/sysinternals/downloads/handle) 可用于查当前打开者，但事后快照容易错过短暂占用，不能回溯原故障。
+
+当前优先假设是外部短暂文件访问冲突，具体进程未知。可用同一构建在云盘路径和普通本地临时目录做对照以收集证据；一次在本地通过并不能独立证明云盘是原因。确认系统错误后，可仅对尚未写入任何数据的文件打开操作增加限时重试；不能直接重发整个挖矿请求或盲目重做可能已部分写入的追加。此次联网排查没有修改持久化重试行为。
