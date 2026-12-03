@@ -54,11 +54,12 @@ func runDemo(args []string) error {
 	flags := flag.NewFlagSet("demo", flag.ContinueOnError)
 	output := flags.String("output", "", "new artifact directory (must not exist)")
 	soak := flags.Duration("soak", 0, "additional three-process soak duration, e.g. 30s")
+	interval := flags.Duration("soak-interval", 0, "minimum delay between soak mining cycles")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *soak < 0 {
-		return errors.New("soak duration cannot be negative")
+	if *soak < 0 || *interval < 0 {
+		return errors.New("soak duration and interval cannot be negative")
 	}
 	var directory string
 	var err error
@@ -280,9 +281,23 @@ func runDemo(args []string) error {
 	cycles := 0
 	if *soak > 0 {
 		started := time.Now()
-		block, cycles, err = soakNodes(urls, alice.Address, bob.Address, tx.Hash, *soak)
+		progress, openErr := os.OpenFile(filepath.Join(directory, "soak-progress.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if openErr != nil {
+			return openErr
+		}
+		block, cycles, err = soakNodes(urls, alice.Address, bob.Address, tx.Hash, *soak, *interval, func(cycles int, block Block) error {
+			_, writeErr := fmt.Fprintln(progress, string(encode(map[string]any{"time": time.Now().UTC(), "elapsed_seconds": time.Since(started).Seconds(), "mined_blocks": cycles, "height": block.Header.Height, "tip": block.Header.Hash, "checks": "convergence_and_balances_passed"})))
+			if writeErr != nil {
+				return writeErr
+			}
+			return progress.Sync()
+		})
+		closeErr := progress.Close()
 		if err != nil {
 			return err
+		}
+		if closeErr != nil {
+			return closeErr
 		}
 		record("bounded_soak", map[string]any{"duration": time.Since(started).String(), "mined_blocks": cycles, "query_workers": 4, "height": block.Header.Height})
 	}

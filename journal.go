@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -162,18 +163,18 @@ func (j *stateJournal) append(record journalRecord) error {
 	}
 	file, err := os.OpenFile(j.path, os.O_RDWR, 0600)
 	if err != nil {
-		return StorageError{err}
+		return storageFailure("open journal for append", j.path, err)
 	}
 	defer file.Close()
 	offset, err := file.Seek(0, io.SeekEnd)
 	if err != nil {
-		return StorageError{err}
+		return storageFailure("seek journal end", j.path, err)
 	}
 	prefix := ""
 	if offset > 0 {
 		var last [1]byte
 		if _, err = file.ReadAt(last[:], offset-1); err != nil {
-			return StorageError{err}
+			return storageFailure("read journal tail", j.path, err)
 		}
 		if last[0] != '\n' {
 			prefix = "\n"
@@ -181,19 +182,23 @@ func (j *stateJournal) append(record journalRecord) error {
 	}
 	data = append(append([]byte(prefix), data...), '\n')
 	written, err := file.Write(data)
+	operation := "write journal"
 	if err == nil && written != len(data) {
 		err = io.ErrShortWrite
 	}
 	if err == nil {
+		operation = "sync journal"
 		err = file.Sync()
 	}
 	if err != nil {
 		if rollback := file.Truncate(offset); rollback != nil {
 			j.poisoned = true
+			err = errors.Join(err, fmt.Errorf("rollback journal truncate: %w", rollback))
 		} else if rollback = file.Sync(); rollback != nil {
 			j.poisoned = true
+			err = errors.Join(err, fmt.Errorf("rollback journal sync: %w", rollback))
 		}
-		return StorageError{err}
+		return storageFailure(operation, j.path, err)
 	}
 	j.head = record.Checksum
 	j.records++

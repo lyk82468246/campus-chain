@@ -112,9 +112,12 @@ $job = & $chain mine-start --address $alice | ConvertFrom-Json
 | `main.go` | CLI、节点参数、服务生命周期 |
 | `demo.go` | 隔离数据与端口的三进程验收演示 |
 | `soak.go` | 轮流出块与并发查询的限时持续测试 |
+| `stability-test.ps1` | 最长七小时验证、每分钟资源采样与超时终止保护 |
 | `*_test.go` | 协议、日志恢复、缓存一致性、并发、查询、通信和基准 |
 
 课程要求与测试的对应见 [验收对照](docs/COURSE_ALIGNMENT.md)，协议细节见 [实验报告](docs/REPORT.md)，现场讲解见 [答辩说明](docs/DEFENSE.md)。
+
+七小时长测曾在约 2 小时 41 分钟因存储 HTTP 503 提前退出，尚未通过；见 [长测失败排查](docs/STABILITY_INVESTIGATION.md)。`demo --soak 7h --soak-interval 1s` 支持出块间隔与每分钟进度记录；`stability-test.ps1` 需要先构建 `go build -o data/bin/stability-chain.exe .`，默认测试七小时，另加十分钟收尾上限，日志和资源采样保存至 `data/stability/`。
 
 ## 跨机器验收
 

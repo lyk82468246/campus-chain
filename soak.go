@@ -8,7 +8,7 @@ import (
 )
 
 // A bounded three-process soak exercises queries concurrently with alternating miners.
-func soakNodes(urls []string, miner, bob, transaction string, duration time.Duration) (Block, int, error) {
+func soakNodes(urls []string, miner, bob, transaction string, duration, interval time.Duration, progress func(int, Block) error) (Block, int, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var readers sync.WaitGroup
 	failures := make(chan error, 4)
@@ -40,6 +40,7 @@ func soakNodes(urls []string, miner, bob, transaction string, duration time.Dura
 	deadline := time.Now().Add(duration)
 	cycles := 0
 	var block Block
+	nextProgress := time.Now()
 	for time.Now().Before(deadline) {
 		select {
 		case err := <-failures:
@@ -65,6 +66,25 @@ func soakNodes(urls []string, miner, bob, transaction string, duration time.Dura
 				return block, cycles, errors.New("soak balance mismatch")
 			}
 		}
+		if progress != nil && !time.Now().Before(nextProgress) {
+			if err := progress(cycles, block); err != nil {
+				return block, cycles, err
+			}
+			nextProgress = time.Now().Add(time.Minute)
+		}
+		if interval > 0 {
+			remaining := time.Until(deadline)
+			if remaining > interval {
+				remaining = interval
+			}
+			if remaining > 0 {
+				select {
+				case err := <-failures:
+					return block, cycles, err
+				case <-time.After(remaining):
+				}
+			}
+		}
 	}
 	cancel()
 	readers.Wait()
@@ -72,6 +92,11 @@ func soakNodes(urls []string, miner, bob, transaction string, duration time.Dura
 	case err := <-failures:
 		return block, cycles, err
 	default:
+	}
+	if progress != nil {
+		if err := progress(cycles, block); err != nil {
+			return block, cycles, err
+		}
 	}
 	return block, cycles, nil
 }

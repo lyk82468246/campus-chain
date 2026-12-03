@@ -424,6 +424,7 @@ func apiError(w http.ResponseWriter, err error) {
 	var storage StorageError
 	if errors.As(err, &storage) {
 		code = http.StatusServiceUnavailable
+		log.Printf("storage failure: %v", storage.Cause)
 	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrJobNotFound) {
 		code = http.StatusNotFound
