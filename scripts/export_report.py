@@ -1,5 +1,9 @@
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -8,7 +12,10 @@ from matplotlib.patches import FancyBboxPatch
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
+from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
@@ -20,7 +27,6 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    Image as RLImage,
     KeepTogether,
     Paragraph,
     Preformatted,
@@ -29,7 +35,7 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
-from PIL import Image as PILImage
+from svglib.svglib import svg2rlg
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS_DIR = os.path.join(REPO_ROOT, "docs")
@@ -37,13 +43,14 @@ FIG_DIR = os.path.join(DOCS_DIR, "figures")
 MD_PATH = os.path.join(DOCS_DIR, "REPORT.md")
 PDF_PATH = os.path.join(DOCS_DIR, "REPORT.pdf")
 DOCX_PATH = os.path.join(DOCS_DIR, "REPORT.docx")
-ARCH_PNG = os.path.join(FIG_DIR, "fig0_architecture.png")
+ARCH_SVG = os.path.join(FIG_DIR, "fig0_architecture.svg")
 
 
-def generate_arch_figure():
+def generate_arch_svg(png_dir=None):
     os.makedirs(FIG_DIR, exist_ok=True)
     plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
+    plt.rcParams["svg.fonttype"] = "path"
 
     fig, ax = plt.subplots(figsize=(10.6, 3.8), dpi=300)
     ax.set_xlim(0, 100)
@@ -69,7 +76,6 @@ def generate_arch_figure():
             arrowprops=dict(arrowstyle=style, color=col, lw=1.35, shrinkA=2, shrinkB=2)
         )
 
-    # Full Node outer frame
     outer = FancyBboxPatch(
         (26, 1.5), 72.5, 35.0, boxstyle="round,pad=0.3,rounding_size=1.2",
         facecolor="#F6F9FC", edgecolor="#1B365D", linewidth=1.5, linestyle="--"
@@ -78,7 +84,6 @@ def generate_arch_figure():
     ax.text(27.8, 35.1, "全节点 (Full Node — 纯 Go 标准库，零外部依赖)",
             fontsize=10, fontweight="bold", color="#1B365D", va="top")
 
-    # Left clients
     box(1.2, 22.5, 20.5, 11.2, "CLI 客户端",
         ["wallet / send / mine", "status / balance / tx", "本地 HTTP JSON RPC"],
         "#EBF3FA", "#2E86AB")
@@ -86,7 +91,6 @@ def generate_arch_figure():
         ["仅同步 116B 区块头", "校验 PoW/LWMA/Chainwork", "本地验证 Merkle / SMT", "当场拆穿恶意全节点"],
         "#E6F7F4", "#00A896", tc="#006D62")
 
-    # Internal node blocks
     box(28.0, 22.5, 32.0, 10.2, "原生 TCP 二进制 P2P 网络层",
         ["Version/VerAck 握手与邻居发现", "Inv/GetData 去重 · Headers-First", "指数 BlockLocator · Proof 响应"],
         "#FFFFFF", "#2E86AB")
@@ -108,7 +112,9 @@ def generate_arch_figure():
     arrow(60.4, 11.0, 62.8, 11.0)
 
     fig.tight_layout(pad=0.2)
-    fig.savefig(ARCH_PNG, bbox_inches="tight")
+    fig.savefig(ARCH_SVG, format="svg", bbox_inches="tight")
+    if png_dir:
+        fig.savefig(os.path.join(png_dir, "fig0_architecture.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -184,8 +190,6 @@ def parse_blocks(md_text):
 
 
 def clean_math_unicode(text):
-    # Ordered longest-first so \leftrightarrow is replaced before \le!
-    # All replacement glyphs are verified present in Microsoft YaHei (MSYH).
     reps = [
         (r"\leftrightarrow", " <-> "),
         (r"\text{活跃账户数}", "活跃账户数"),
@@ -228,7 +232,6 @@ def rl_inline(text):
     text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     def code_repl(m):
         inner = m.group(1)
-        # Keep MSYH if the inline code contains non-ASCII/Chinese characters.
         if any(ord(ch) > 127 for ch in inner):
             return f'<font name="MSYH" size="8.8" color="#0F172A">{inner}</font>'
         return f'<font name="Consolas" size="8.5" color="#0F172A">{inner}</font>'
@@ -237,11 +240,17 @@ def rl_inline(text):
     return text
 
 
-def rl_scaled_image(path, max_w, max_h):
-    with PILImage.open(path) as im:
-        w, h = im.size
-    ratio = min(max_w / w, max_h / h)
-    return RLImage(path, width=w * ratio, height=h * ratio)
+def rl_vector_svg(svg_path, max_w, max_h):
+    """Load an SVG as a true vector ReportLab Drawing (lossless at any zoom)."""
+    drawing = svg2rlg(svg_path)
+    if drawing is None or drawing.width <= 0 or drawing.height <= 0:
+        raise RuntimeError(f"failed to parse vector SVG: {svg_path}")
+    scale = min(max_w / drawing.width, max_h / drawing.height)
+    drawing.width *= scale
+    drawing.height *= scale
+    drawing.scale(scale, scale)
+    drawing.hAlign = "CENTER"
+    return drawing
 
 
 def export_pdf(blocks):
@@ -284,7 +293,6 @@ def export_pdf(blocks):
             st = {1: st_h1, 2: st_h2, 3: st_h3}.get(lvl, st_h4)
             story.append(Paragraph(rl_inline(txt), st))
             if lvl == 1:
-                # Subtle navy accent bar under document title
                 tbar = Table([[""]], colWidths=[page_w], rowHeights=[1.5])
                 tbar.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), navy)]))
                 story.append(tbar)
@@ -312,7 +320,6 @@ def export_pdf(blocks):
                 padded = (row + [""] * ncols)[:ncols]
                 data.append([Paragraph(rl_inline(c), st_td) for c in padded])
 
-            # Heuristic proportional column widths based on max char weight
             weights = []
             for j in range(ncols):
                 mx = max(len(clean_math_unicode(header[j])), *(len(clean_math_unicode(r[j])) if j < len(r) else 1 for r in body))
@@ -340,11 +347,10 @@ def export_pdf(blocks):
         elif kind == "code":
             lang, code = blk[1], blk[2]
             if lang == "mermaid":
-                img = rl_scaled_image(ARCH_PNG, page_w, 72 * mm)
+                drawing = rl_vector_svg(ARCH_SVG, page_w, 72 * mm)
                 cap = Paragraph("图 0：Campus-Chain v3 总体分层架构与 SPV 核验交互图", st_cap)
-                story.append(KeepTogether([Spacer(1, 4), img, cap]))
+                story.append(KeepTogether([Spacer(1, 4), drawing, cap]))
             else:
-                # Wrap long lines cleanly inside a shaded high-contrast A4 code box
                 wrapped = []
                 for ln in code.splitlines():
                     while len(ln) > 100:
@@ -366,10 +372,10 @@ def export_pdf(blocks):
                 story.append(Spacer(1, 7))
         elif kind == "image":
             alt, rel = blk[1], blk[2]
-            img_path = os.path.join(DOCS_DIR, rel)
-            img = rl_scaled_image(img_path, page_w, 78 * mm)
+            svg_path = os.path.join(DOCS_DIR, rel)
+            drawing = rl_vector_svg(svg_path, page_w, 78 * mm)
             cap = Paragraph(f"图：{rl_inline(alt)}", st_cap)
-            story.append(KeepTogether([Spacer(1, 4), img, cap]))
+            story.append(KeepTogether([Spacer(1, 4), drawing, cap]))
 
     def draw_footer(canvas, doc):
         canvas.saveState()
@@ -392,7 +398,7 @@ def export_pdf(blocks):
         title="Campus-Chain v3 课程项目实验报告",
     )
     doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
-    print(f"Exported PDF:  {PDF_PATH} ({os.path.getsize(PDF_PATH):,} bytes)")
+    print(f"Exported Vector PDF: {PDF_PATH} ({os.path.getsize(PDF_PATH):,} bytes)")
 
 
 def set_cell_shading(cell, fill_hex):
@@ -438,7 +444,39 @@ def add_formatted_runs(p, text, base_size=10, color=None):
             r.font.color.rgb = color
 
 
-def export_docx(blocks):
+def add_docx_vector_svg(doc, p, svg_path, fallback_png_path, width_inches, svg_counter):
+    """Embed a true vector SVG into Word (.docx) using the official OOXML asvg:svgBlip
+    extension (supported by Word 2019+/365, WPS Office, LibreOffice) alongside an internal
+    PNG fallback required by the OOXML schema for legacy viewers."""
+    run = p.add_run()
+    run.add_picture(fallback_png_path, width=Inches(width_inches))
+
+    with open(svg_path, "rb") as f:
+        svg_bytes = f.read()
+
+    partname = PackURI(f"/word/media/vector_fig_{svg_counter}.svg")
+    svg_part = Part(partname, "image/svg+xml", svg_bytes, doc.part.package)
+    r_id = doc.part.relate_to(svg_part, RT.IMAGE)
+
+    blips = run._r.xpath(".//*[local-name()='blip']")
+    if blips:
+        blip = blips[0]
+        ext_lst = blip.find(qn("a:extLst"))
+        if ext_lst is None:
+            ext_lst = OxmlElement("a:extLst")
+            blip.append(ext_lst)
+        ext_xml = (
+            '<a:ext xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            'uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
+            '<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+            f'r:embed="{r_id}"/>'
+            '</a:ext>'
+        )
+        ext_lst.append(parse_xml(ext_xml))
+
+
+def export_docx(blocks, png_dir):
     doc = Document()
     for sec in doc.sections:
         sec.top_margin = Inches(0.7)
@@ -452,6 +490,7 @@ def export_docx(blocks):
 
     navy = RGBColor(0x1B, 0x36, 0x5D)
     slate = RGBColor(0x33, 0x4E, 0x68)
+    svg_idx = 0
 
     for blk in blocks:
         kind = blk[0]
@@ -461,7 +500,7 @@ def export_docx(blocks):
             p.paragraph_format.space_before = Pt(11 if lvl <= 2 else 7)
             p.paragraph_format.space_after = Pt(4)
             p.paragraph_format.keep_with_next = True
-            sz = {1: 16, 2: 13, 3: 11, 4: 10.2}.get(lvl, 10)
+            sz = {1: 15, 2: 13, 3: 11, 4: 10.2}.get(lvl, 10)
             r = p.add_run(clean_math_unicode(txt))
             r.bold = True
             r.font.name = "Microsoft YaHei"
@@ -522,10 +561,11 @@ def export_docx(blocks):
         elif kind == "code":
             lang, code = blk[1], blk[2]
             if lang == "mermaid":
+                svg_idx += 1
                 p = doc.add_paragraph()
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p.paragraph_format.keep_with_next = True
-                p.add_run().add_picture(ARCH_PNG, width=Inches(6.5))
+                add_docx_vector_svg(doc, p, ARCH_SVG, os.path.join(png_dir, "fig0_architecture.png"), 6.5, svg_idx)
                 cap = doc.add_paragraph()
                 cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 cap.paragraph_format.space_after = Pt(8)
@@ -542,11 +582,14 @@ def export_docx(blocks):
                 r.font.size = Pt(7.5)
         elif kind == "image":
             alt, rel = blk[1], blk[2]
-            img_path = os.path.join(DOCS_DIR, rel)
+            svg_path = os.path.join(DOCS_DIR, rel)
+            stem = os.path.splitext(os.path.basename(svg_path))[0]
+            fallback_png = os.path.join(png_dir, stem + ".png")
+            svg_idx += 1
             p = doc.add_paragraph()
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.keep_with_next = True
-            p.add_run().add_picture(img_path, width=Inches(6.5))
+            add_docx_vector_svg(doc, p, svg_path, fallback_png, 6.5, svg_idx)
             cap = doc.add_paragraph()
             cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
             cap.paragraph_format.space_after = Pt(8)
@@ -556,16 +599,24 @@ def export_docx(blocks):
             r.font.color.rgb = slate
 
     doc.save(DOCX_PATH)
-    print(f"Exported DOCX: {DOCX_PATH} ({os.path.getsize(DOCX_PATH):,} bytes)")
+    print(f"Exported Vector-SVG DOCX: {DOCX_PATH} ({os.path.getsize(DOCX_PATH):,} bytes)")
 
 
 def main():
-    generate_arch_figure()
-    with open(MD_PATH, "r", encoding="utf-8") as f:
-        md_text = f.read()
-    blocks = parse_blocks(md_text)
-    export_pdf(blocks)
-    export_docx(blocks)
+    tmp_png_dir = tempfile.mkdtemp(prefix="campus_chain_docx_png_")
+    try:
+        generate_arch_svg(tmp_png_dir)
+        bench_json = os.path.join(REPO_ROOT, "data", "bench_results.json")
+        plot_script = os.path.join(REPO_ROOT, "scripts", "plot_charts.py")
+        if os.path.exists(bench_json) and os.path.exists(plot_script):
+            subprocess.run([sys.executable, plot_script, bench_json, FIG_DIR, tmp_png_dir], check=True)
+        with open(MD_PATH, "r", encoding="utf-8") as f:
+            md_text = f.read()
+        blocks = parse_blocks(md_text)
+        export_pdf(blocks)
+        export_docx(blocks, tmp_png_dir)
+    finally:
+        shutil.rmtree(tmp_png_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -138,7 +138,7 @@ flowchart LR
 | 116B 二进制 + Midstate + SPMD（4 核） | 17.657 | 56.6 | 0 B / 0 allocs | 34.37× | 3.16× |
 | 116B 二进制 + Midstate + SPMD（8 线程） | **17.950** | **55.7** | **0 B / 0 allocs** | **34.94×** | **3.22×** |
 
-![PoW 编码、Midstate 与多核 SPMD 消融](figures/fig1_pow_ablation.png)
+![PoW 编码、Midstate 与多核 SPMD 消融](figures/fig1_pow_ablation.svg)
 
 **分析**：116B 规范二进制消除 JSON 反射分配获得 **7.01×** 提速；Midstate 复用将 SHA-256 压缩从 3 轮减为 2 轮，单核再提升 **1.55×**（契合理论 $3/2 = 1.50\times$）；多核扩展在 **4 物理核**处达到 3.16×，4 核增至 8 逻辑线程时趋于饱和（3.22×），这正是因为 Tiger Lake 每物理核仅配一组专用 SHA-NI 硬件指令执行单元，超线程共享同一硬件密码流水线所致。
 
@@ -154,7 +154,7 @@ flowchart LR
 | 并行验签 + Block-STM（串行 SMT） | 8 | 12.23 | 0.80 | **41.08** | 54.11 | 1.72× |
 | 并行验签 + Block-STM + **8 路并行 SMT** | 8 | 13.53 | 0.55 | **13.83** | **27.90** | **3.34×** |
 
-![四级验证流水线 Amdahl 瓶颈定位与优化](figures/fig2_amdahl_pipeline.png)
+![四级验证流水线 Amdahl 瓶颈定位与优化](figures/fig2_amdahl_pipeline.svg)
 
 #### (B) 顺序 vs 静态 DAG vs 动态 Block-STM 三方对比（均启用 8 路并行 SMT）
 
@@ -170,7 +170,7 @@ flowchart LR
 | 高冲突 (90% 热点-4) | Static DAG | 8 | 12.79 | 0.00 | 1.00 | **13.79** | **3.80×** | 334 (1.5×) | 0 | PASS |
 | 高冲突 (90% 热点-4) | Block-STM | 8 | 11.29 | 2.04 | 1.04 | 14.38 | 3.65× | — | 832 | PASS |
 
-![三方执行引擎端到端延迟与冲突代价对比](figures/fig3_three_way_exec.png)
+![三方执行引擎端到端延迟与冲突代价对比](figures/fig3_three_way_exec.svg)
 
 **体系结构权衡结论**：
 - **静态 DAG（Sealevel 范式）**：在读写集先验可知时**零回滚、零 MVCC 锁开销**，中高冲突下 Stage 2 延迟稳定更低；但随热点集中，关键路径深度 $D$ 从 **1 波次（ILP 500×）** 急剧退化至 **334 波次（ILP 1.5×）**，且无法直接应用于动态读写合约。
@@ -189,7 +189,7 @@ flowchart LR
 | 位图压缩 SMT 存在性证明 | **322 B** | **25.4× 压缩** |
 | 位图压缩 SMT 不存在性证明 | **290 B** | **28.2× 压缩** |
 
-![SPV 带宽与密码学证明压缩效果](figures/fig4_spv_footprint.png)
+![SPV 带宽与密码学证明压缩效果](figures/fig4_spv_footprint.svg)
 
 ---
 

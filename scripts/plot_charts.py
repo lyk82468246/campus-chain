@@ -10,6 +10,7 @@ import numpy as np
 plt.rcParams.update({
     "font.sans-serif": ["Microsoft YaHei", "SimHei", "DejaVu Sans"],
     "axes.unicode_minus": False,
+    "svg.fonttype": "path",
     "figure.dpi": 300,
     "savefig.dpi": 300,
     "axes.spines.top": False,
@@ -33,7 +34,7 @@ PALETTE = {
     "purple": "#5C4D7D",
 }
 
-def plot_pow(data, out_dir):
+def plot_pow(data, out_dir, png_dir=None):
     pts = data["pow"]
     labels = [
         "JSON\n(1 核)",
@@ -80,11 +81,13 @@ def plot_pow(data, out_dir):
     ax2.legend(frameon=False, loc="upper left", fontsize=8.8)
 
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig1_pow_ablation.png"), bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig1_pow_ablation.svg"), format="svg", bbox_inches="tight")
+    if png_dir:
+        fig.savefig(os.path.join(png_dir, "fig1_pow_ablation.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_amdahl(data, out_dir):
+def plot_amdahl(data, out_dir, png_dir=None):
     pts = data["amdahl_smt_ablation"]
     labels = [
         "单核顺序基线\n(串行 SMT, 1c)",
@@ -124,11 +127,13 @@ def plot_amdahl(data, out_dir):
     ax.legend(frameon=False, loc="upper right", fontsize=9)
 
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig2_amdahl_pipeline.png"), bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig2_amdahl_pipeline.svg"), format="svg", bbox_inches="tight")
+    if png_dir:
+        fig.savefig(os.path.join(png_dir, "fig2_amdahl_pipeline.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_three_way(data, out_dir):
+def plot_three_way(data, out_dir, png_dir=None):
     pts = data["three_way_exec"]
     workloads = ["Low (0% Disjoint)", "Medium (40% Hot-8)", "High (90% Hot-4)"]
     wl_labels = ["低冲突\n(0% 互斥)", "中冲突\n(40% 热点-8)", "高冲突\n(90% 热点-4)"]
@@ -190,11 +195,13 @@ def plot_three_way(data, out_dir):
     ax2.legend(frameon=False, loc="upper left", fontsize=8.5)
 
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig3_three_way_exec.png"), bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig3_three_way_exec.svg"), format="svg", bbox_inches="tight")
+    if png_dir:
+        fig.savefig(os.path.join(png_dir, "fig3_three_way_exec.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_spv(data, out_dir):
+def plot_spv(data, out_dir, png_dir=None):
     spv = data["spv"]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.1))
 
@@ -232,21 +239,26 @@ def plot_spv(data, out_dir):
         ax2.text(i, v * 1.22, f"{v} B{note}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
 
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig4_spv_footprint.png"), bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig4_spv_footprint.svg"), format="svg", bbox_inches="tight")
+    if png_dir:
+        fig.savefig(os.path.join(png_dir, "fig4_spv_footprint.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
 def main():
     json_path = sys.argv[1]
     out_dir = sys.argv[2]
+    png_dir = sys.argv[3] if len(sys.argv) > 3 else None
     os.makedirs(out_dir, exist_ok=True)
+    if png_dir:
+        os.makedirs(png_dir, exist_ok=True)
     with open(json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    plot_pow(data, out_dir)
-    plot_amdahl(data, out_dir)
-    plot_three_way(data, out_dir)
-    plot_spv(data, out_dir)
-    print(f"Generated 4 charts in {out_dir}")
+    plot_pow(data, out_dir, png_dir)
+    plot_amdahl(data, out_dir, png_dir)
+    plot_three_way(data, out_dir, png_dir)
+    plot_spv(data, out_dir, png_dir)
+    print(f"Generated 4 vector SVG charts in {out_dir}")
 
 
 if __name__ == "__main__":

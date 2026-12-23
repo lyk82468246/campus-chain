@@ -51,14 +51,14 @@ campus-chain/
 │   └── demo/            # 端到端演示与微体系结构消融实验套件
 ├── scripts/
 │   ├── run-3nodes.ps1   # 真实 3 独立进程 TCP 组网、加密钱包、RBF 与 SPV 验收脚本
-│   ├── plot_charts.py   # 高清科研图表自动绘制脚本（300 DPI PNG）
-│   └── export_report.py # 一键导出排版精致的 PDF 与 Word (.docx) 书面报告
+│   ├── plot_charts.py   # 矢量科研图表自动绘制脚本（无损 SVG）
+│   └── export_report.py # 一键导出内嵌矢量 SVG 的 PDF 与 Word (.docx) 书面报告
 ├── docs/
-│   ├── REPORT.md        # 书面课程项目实验报告（含 4 张高清图表、安全证明与三进程实录）
-│   ├── REPORT.pdf       # 排版精致的可直接提交 PDF 版本
-│   ├── REPORT.docx      # 可二次编辑的 Word 版本
+│   ├── REPORT.md        # 书面课程项目实验报告（含矢量图表、安全证明与三进程实录）
+│   ├── REPORT.pdf       # 排版精致的可直接提交 PDF 版本（全矢量图表）
+│   ├── REPORT.docx      # 可二次编辑的 Word 版本（OOXML 矢量 SVG 内嵌）
 │   ├── COURSE_ALIGNMENT.md # 课程要求与评分表逐项对照
-│   └── figures/         # 4 张 300 DPI 实验图表
+│   └── figures/         # 5 张无损矢量 SVG 图表
 └── go.mod               # 纯 Go 标准库，零外部依赖
 ```
 
