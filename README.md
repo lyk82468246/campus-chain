@@ -4,9 +4,9 @@
 
 本项目从**数字 IC 设计与计算机体系结构**视角出发，摒弃教学链常见的 JSON 哈希、固定难度与 HTTP 轮询，在极简、清晰的分层架构内实现：
 
-1. **116 字节定长规范二进制区块头 + SHA-256 Midstate + 多核 SPMD 无锁 PoW**：严格压入 $\le 119\text{ B}$ 的双 SHA-256 分组边界，复用 Chunk 0 Midstate 并以 64B Cache-Line 填充消除伪共享，相对 JSON 基线取得 **34.94×** 吞吐加速；配合 256-bit `nBits`、**LWMA 动态难度**与**累计工作量（Cumulative Chainwork）最重链规则**。
-2. **四级并行区块验证流水线 + 三方执行引擎对照（Sequential / Static DAG / Dynamic Block-STM）+ 8 路并行 SMT**：通过并行 ECDSA 验签、静态依赖图拓扑波次调度（Sealevel 范式）、动态 MVCC+RAW 冒险投机执行（Block-STM 范式）及 8 路前缀分片无锁 SMT 提交，在 500 笔交易大块上实现 **3.74×–3.86×** 端到端加速，并通过精确按序提交语义与对抗性测试证明完全杜绝乱序双花。
-3. **可验证世界状态（256 层 SMT `StateRoot`）+ 域分离 Merkle 树 + 真·SPV 轻节点**：仅同步 116B 区块头节省 **98.72%** 带宽，通过 ~300 B 位图压缩证明同时支持存在性与不存在性核验，并可当场拆穿恶意全节点篡改余额。
+1. **全定长硬件友好线协议（116B 区块头 + 168B 零堆指针交易）+ SHA-256 Midstate + 多核 SPMD PoW**：区块头严格压入 $\le 119\text{ B}$ 的双 SHA-256 分组边界，复用 Midstate 与 64B Cache-Line 对齐获得 **59.71×** 吞吐加速；交易定长 168B 并强制 **BIP-62/EIP-2 低-S `[64]byte` 签名**（根治签名延展性），500 笔交易大块解码仅需 **1 次堆分配（84.6× vs JSON，38.8× vs Go Gob）**；配合 256-bit `nBits`、**LWMA 动态难度**与**累计工作量最重链规则**。
+2. **四级并行区块验证流水线 + 三方执行引擎对照 + 不可变 CoW 路径复制 SMT**：实现顺序基线、静态 DAG（Sealevel 范式）与动态 Block-STM（Tomasulo/MVCC 范式）三方对照；状态树采用不可变 CoW 路径复制（10,000 账户单块省 **153.8×** 堆分配、提速 **7.6×**）叠加 8 路前缀并行提交（最高 **4.30×** 端到端加速），并通过对抗性测试证明完全杜绝乱序双花。
+3. **BIP-152 Compact Block + 位图压缩 SMT + 真·SPV 轻节点**：大块广播使用 6B 短 TxID 节省 **96.10%** 带宽；SPV 轻节点仅同步 116B 区块头节省 **98.66%** 带宽，通过 386B 位图压缩证明当场拆穿恶意全节点篡改余额。
 4. **原生 TCP 长度前缀二进制 P2P 协议 + 节点隔离 CRC32 WAL 存储**：实现 `Version/VerAck` 握手自动组网、`Inv/GetData` 去重泛洪、`Headers-First` + 指数步长 `BlockLocator`（$O(\log N)$ 分叉定位）、晚加入节点补拉交易池、费率优先与 **RBF** 内存池。
 
 ---
@@ -58,7 +58,7 @@ campus-chain/
 │   ├── REPORT.pdf       # 排版精致的可直接提交 PDF 版本（全矢量图表）
 │   ├── REPORT.docx      # 可二次编辑的 Word 版本（OOXML 矢量 SVG 内嵌）
 │   ├── COURSE_ALIGNMENT.md # 课程要求与评分表逐项对照
-│   └── figures/         # 5 张无损矢量 SVG 图表
+│   └── figures/         # 6 张无损矢量 SVG 图表
 └── go.mod               # 纯 Go 标准库，零外部依赖
 ```
 

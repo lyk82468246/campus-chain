@@ -35,7 +35,12 @@ func TestBase58CheckAndKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !VerifySignature(kp.CompressedPubKey(), digest, sig) {
-		t.Fatal("valid signature failed verification")
+		t.Fatal("valid low-S signature failed verification")
+	}
+	// BIP-62 / EIP-2 malleability protection: flipping s -> N-s MUST be rejected.
+	malleable := FlipSignatureMalleable(sig)
+	if VerifySignature(kp.CompressedPubKey(), digest, malleable) {
+		t.Fatal("high-S malleable signature was erroneously accepted")
 	}
 	digest[0] ^= 0xff
 	if VerifySignature(kp.CompressedPubKey(), digest, sig) {

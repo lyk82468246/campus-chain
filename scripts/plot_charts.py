@@ -245,6 +245,68 @@ def plot_spv(data, out_dir, png_dir=None):
     plt.close(fig)
 
 
+def plot_hardware(data, out_dir, png_dir=None):
+    hw = data.get("hardware_friendliness")
+    if not hw:
+        return
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(13.2, 4.1))
+
+    # (a) 500-Tx Block Decode Latency (log scale) + allocs annotation
+    dec = hw["block_decode_500tx"]
+    d_labels = ["JSON\n(教学常见)", "Go Gob\n(Jeiwan基线)", "定长 168B\n(本系统 v3)"]
+    d_lat = [p["latency_us"] for p in dec]
+    d_allocs = [p["allocs"] for p in dec]
+    x1 = np.arange(len(dec))
+    ax1.bar(x1, d_lat, width=0.52, color=[PALETTE["slate"], PALETTE["amber"], PALETTE["teal"]])
+    ax1.set_yscale("log")
+    ax1.set_xticks(x1)
+    ax1.set_xticklabels(d_labels, fontsize=8.5)
+    ax1.set_ylabel("500 交易块解码延迟 (us, 对数)")
+    ax1.set_title("(a) 零状态机定长块解码对比")
+    ax1.set_ylim(max(1, min(d_lat) * 0.3), max(d_lat) * 5.5)
+    for i, (lat, al) in enumerate(zip(d_lat, d_allocs)):
+        sp = f"\n({d_lat[0]/lat:.0f}x)" if i == 2 else ""
+        ax1.text(i, lat * 1.25, f"{lat:.0f} us\n{al} allocs{sp}", ha="center", va="bottom",
+                 fontsize=7.8, fontweight="bold", color=PALETTE["teal"] if i == 2 else "#1F2933")
+
+    # (b) 10,000-account CoW Path-Copying SMT vs Full-Tree Clone
+    cow = hw["cow_smt_10k"]
+    c_labels = ["全树深拷贝\n(Full Clone)", "不可变 CoW\n路径复制 SMT"]
+    c_lat = [cow["full_clone_us"], cow["cow_us"]]
+    c_kb = [cow["full_clone_kb"], cow["cow_kb"]]
+    ax2.bar([0, 1], c_lat, width=0.45, color=[PALETTE["coral"], PALETTE["navy"]])
+    ax2.set_yscale("log")
+    ax2.set_xticks([0, 1])
+    ax2.set_xticklabels(c_labels, fontsize=8.5)
+    ax2.set_ylabel("状态提交延迟 (us, 对数)")
+    ax2.set_title(f"(b) 10,000 账户单块更新 ({cow['dirty_per_block']} 脏账户)")
+    ax2.set_ylim(max(10, min(c_lat) * 0.3), max(c_lat) * 5.5)
+    ax2.text(0, c_lat[0] * 1.25, f"{c_lat[0]:.0f} us\n{c_kb[0]:.0f} KB", ha="center", va="bottom", fontsize=8, fontweight="bold")
+    ax2.text(1, c_lat[1] * 1.25, f"{c_lat[1]:.0f} us ({c_lat[0]/c_lat[1]:.1f}x)\n{c_kb[1]:.0f} KB ({c_kb[0]/c_kb[1]:.1f}x省)",
+             ha="center", va="bottom", fontsize=7.8, fontweight="bold", color=PALETTE["navy"])
+
+    # (c) BIP-152 Compact Block broadcast size
+    cmp = hw["compact_block_500tx"]
+    b_labels = ["完整二进制块\n(501 x 168B)", "Compact Block\n(6B 短 TxID)"]
+    b_vals = [cmp["full_block_bytes"], cmp["compact_bytes"]]
+    ax3.bar([0, 1], b_vals, width=0.45, color=[PALETTE["slate"], PALETTE["blue"]])
+    ax3.set_yscale("log")
+    ax3.set_xticks([0, 1])
+    ax3.set_xticklabels(b_labels, fontsize=8.5)
+    ax3.set_ylabel("广播流量 (Bytes, 对数)")
+    ax3.set_title("(c) BIP-152 紧致块广播带宽")
+    ax3.set_ylim(500, max(b_vals) * 5.5)
+    ax3.text(0, b_vals[0] * 1.25, f"{b_vals[0]:,} B\n(1.0x)", ha="center", va="bottom", fontsize=8, fontweight="bold")
+    ax3.text(1, b_vals[1] * 1.25, f"{b_vals[1]:,} B\n({b_vals[0]/b_vals[1]:.1f}x, 省{cmp['saved_pct']:.1f}%)",
+             ha="center", va="bottom", fontsize=7.8, fontweight="bold", color=PALETTE["blue"])
+
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "fig5_hardware_friendly.svg"), format="svg", bbox_inches="tight")
+    if png_dir:
+        fig.savefig(os.path.join(png_dir, "fig5_hardware_friendly.png"), format="png", dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     json_path = sys.argv[1]
     out_dir = sys.argv[2]
@@ -258,7 +320,8 @@ def main():
     plot_amdahl(data, out_dir, png_dir)
     plot_three_way(data, out_dir, png_dir)
     plot_spv(data, out_dir, png_dir)
-    print(f"Generated 4 vector SVG charts in {out_dir}")
+    plot_hardware(data, out_dir, png_dir)
+    print(f"Generated 5 vector SVG charts in {out_dir}")
 
 
 if __name__ == "__main__":

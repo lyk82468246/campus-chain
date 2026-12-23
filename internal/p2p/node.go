@@ -34,8 +34,14 @@ func (p *peerConn) send(msgType byte, payload []byte) error {
 	return WriteFrame(p.conn, msgType, payload)
 }
 
-// Node runs a native binary TCP P2P server (Headers-First + BlockLocator + Inv/GetData + Proof serving)
-// alongside an optional lightweight local HTTP JSON RPC endpoint for CLI interaction.
+type partialCompact struct {
+	header  core.BlockHeader
+	txs     []core.Transaction
+	missing []uint32
+}
+
+// Node runs a native binary TCP P2P server (Headers-First + BlockLocator + Inv/GetData
+// + BIP-152 Compact Blocks + SPV Proof serving) alongside an optional HTTP JSON RPC endpoint.
 type Node struct {
 	bc          *chain.Blockchain
 	p2pLn       net.Listener
@@ -46,14 +52,18 @@ type Node struct {
 	peerMu      sync.RWMutex
 	peers       map[string]*peerConn
 	knownPeers  map[string]struct{}
+	compactMu   sync.Mutex
+	compactPend map[crypto.Hash]*partialCompact
 	closed      atomic.Bool
 	wg          sync.WaitGroup
 	stopCh      chan struct{}
 	mineWorkers int
 
+	// Compact-block observability counters (for verification & benchmarks).
+	CompactReconstructed atomic.Uint64
+	CompactGapRequests   atomic.Uint64
+
 	// Optional malicious-node simulation toggle (0 = honest full node).
-	// When > 0, MsgStateProof adds this delta to reported account balances so
-	// an SPV LightClient can be tested/demonstrated catching forged state proofs.
 	tamperBalanceDelta atomic.Uint64
 }
 
@@ -78,6 +88,7 @@ func NewNode(bc *chain.Blockchain, cfg NodeConfig) (*Node, error) {
 		p2pAddr:     ln.Addr().String(),
 		peers:       make(map[string]*peerConn),
 		knownPeers:  make(map[string]struct{}),
+		compactPend: make(map[crypto.Hash]*partialCompact),
 		stopCh:      make(chan struct{}),
 		mineWorkers: cfg.MineWorkers,
 	}
@@ -447,6 +458,118 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 			Account: acc,
 			Proof:   proof,
 		}.MarshalBinary())
+
+	case MsgCompactBlock:
+		cb, err := UnmarshalCompactBlock(payload)
+		if err != nil {
+			return
+		}
+		bh := cb.Header.Hash()
+		if n.bc.HasBlock(bh) {
+			return
+		}
+		if !consensus.CheckProofOfWork(bh, cb.Header.Bits) {
+			return
+		}
+		// Reconstruct full block locally from Mempool using 6-byte short txids.
+		memMap := make(map[ShortID]core.Transaction)
+		for _, tx := range n.bc.Pending() {
+			memMap[ComputeShortTxID(bh, tx.Hash())] = tx
+		}
+		txs := make([]core.Transaction, 1+len(cb.ShortIDs))
+		txs[0] = cb.Coinbase
+		var missing []uint32
+		for i, sid := range cb.ShortIDs {
+			if tx, ok := memMap[sid]; ok {
+				txs[i+1] = tx
+			} else {
+				missing = append(missing, uint32(i+1))
+			}
+		}
+		if len(missing) == 0 {
+			blk := core.Block{Header: cb.Header, Transactions: txs}
+			adopted, _, err := n.bc.AddBlock(blk)
+			if errors.Is(err, chain.ErrUnknownParent) {
+				_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+				return
+			}
+			if err == nil {
+				n.CompactReconstructed.Add(1)
+				if adopted {
+					n.broadcastCompactBlock(blk, pc.addr)
+				}
+			}
+			return
+		}
+		// Partial miss: cache reconstructed prefix and fetch ONLY missing indices.
+		n.compactMu.Lock()
+		n.compactPend[bh] = &partialCompact{header: cb.Header, txs: txs, missing: missing}
+		n.compactMu.Unlock()
+		n.CompactGapRequests.Add(1)
+		_ = pc.send(MsgGetBlockTxn, GetBlockTxn{BlockHash: bh, Indices: missing}.MarshalBinary())
+
+	case MsgGetBlockTxn:
+		req, err := UnmarshalGetBlockTxn(payload)
+		if err != nil {
+			return
+		}
+		blk, ok := n.bc.BlockByHash(req.BlockHash)
+		if !ok {
+			return
+		}
+		resp := BlockTxn{BlockHash: req.BlockHash, Txs: make([]core.Transaction, 0, len(req.Indices))}
+		for _, idx := range req.Indices {
+			if int(idx) >= len(blk.Transactions) {
+				return
+			}
+			resp.Txs = append(resp.Txs, blk.Transactions[idx])
+		}
+		_ = pc.send(MsgBlockTxn, resp.MarshalBinary())
+
+	case MsgBlockTxn:
+		resp, err := UnmarshalBlockTxn(payload)
+		if err != nil {
+			return
+		}
+		n.compactMu.Lock()
+		part, ok := n.compactPend[resp.BlockHash]
+		if ok {
+			delete(n.compactPend, resp.BlockHash)
+		}
+		n.compactMu.Unlock()
+		if !ok || len(resp.Txs) != len(part.missing) {
+			return
+		}
+		for i, idx := range part.missing {
+			part.txs[idx] = resp.Txs[i]
+		}
+		blk := core.Block{Header: part.header, Transactions: part.txs}
+		adopted, _, err := n.bc.AddBlock(blk)
+		if errors.Is(err, chain.ErrUnknownParent) {
+			_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+			return
+		}
+		if err == nil {
+			n.CompactReconstructed.Add(1)
+			if adopted {
+				n.broadcastCompactBlock(blk, pc.addr)
+			}
+		}
+	}
+}
+
+func (n *Node) broadcastCompactBlock(blk core.Block, excludeAddr string) {
+	payload := BuildCompactBlock(blk).MarshalBinary()
+	n.peerMu.RLock()
+	targets := make([]*peerConn, 0, len(n.peers))
+	for addr, p := range n.peers {
+		if addr != excludeAddr {
+			targets = append(targets, p)
+		}
+	}
+	n.peerMu.RUnlock()
+	for _, p := range targets {
+		_ = p.send(MsgCompactBlock, payload)
 	}
 }
 
@@ -478,13 +601,14 @@ func (n *Node) SubmitAndBroadcast(tx core.Transaction) (bool, error) {
 	return replaced, nil
 }
 
-// MineAndBroadcast mines a new block with Midstate SPMD PoW and gossips its Inv to all peers.
+// MineAndBroadcast mines a new block with Midstate SPMD PoW and broadcasts it via
+// BIP-152 Compact Blocks (116B header + 168B coinbase + 6B short txids) to all peers.
 func (n *Node) MineAndBroadcast(ctx context.Context, miner crypto.Address) (core.Block, consensus.MineStats, exec.PipelineMetrics, error) {
 	blk, mineStats, execMetrics, err := n.bc.MineBlock(ctx, miner, n.mineWorkers)
 	if err != nil {
 		return core.Block{}, mineStats, execMetrics, err
 	}
-	n.broadcastInv([]InvItem{{Type: InvBlock, Hash: blk.Hash()}}, "")
+	n.broadcastCompactBlock(blk, "")
 	return blk, mineStats, execMetrics, nil
 }
 

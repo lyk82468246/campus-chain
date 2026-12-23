@@ -17,7 +17,46 @@ import (
 	"strings"
 )
 
-const AddressVersion byte = 0x1E // Base58Check prefix (produces readable 'C'/'D' addresses)
+const (
+	AddressVersion byte = 0x1E // Base58Check prefix (produces readable 'C'/'D' addresses)
+	SignatureSize       = 64   // Fixed-width (r[32] || s[32]), canonical low-S (BIP-62 / EIP-2)
+)
+
+var (
+	p256N     = elliptic.P256().Params().N
+	p256HalfN = new(big.Int).Rsh(new(big.Int).Set(p256N), 1)
+)
+
+// Signature is a fixed 64-byte canonical low-S ECDSA P-256 signature (r || s).
+// Eliminates ASN.1 DER TLV parsing overhead and prevents signature malleability.
+type Signature [SignatureSize]byte
+
+var ZeroSignature Signature
+
+func (s Signature) IsZero() bool { return s == ZeroSignature }
+
+func (s Signature) String() string { return hex.EncodeToString(s[:]) }
+
+func (s Signature) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
+
+func (s *Signature) UnmarshalText(text []byte) error {
+	raw, err := hex.DecodeString(string(text))
+	if err != nil || len(raw) != SignatureSize {
+		return errors.New("invalid 64-byte hex signature")
+	}
+	copy(s[:], raw)
+	return nil
+}
+
+// FlipSignatureMalleable flips s -> N - s to construct the high-S malleable twin of a valid signature.
+// Used by security tests to verify strict BIP-62/EIP-2 low-S enforcement.
+func FlipSignatureMalleable(sig Signature) Signature {
+	s := new(big.Int).SetBytes(sig[32:64])
+	flipped := new(big.Int).Sub(p256N, s)
+	out := sig
+	flipped.FillBytes(out[32:64])
+	return out
+}
 
 // Address is a 20-byte account identifier derived from a compressed P-256 public key.
 type Address [20]byte
@@ -108,12 +147,25 @@ func (kp *KeyPair) Address() Address {
 	return PubKeyToAddress(kp.CompressedPubKey())
 }
 
-func (kp *KeyPair) Sign(digest Hash) ([]byte, error) {
-	return ecdsa.SignASN1(rand.Reader, kp.Priv, digest[:])
+func (kp *KeyPair) Sign(digest Hash) (Signature, error) {
+	r, s, err := ecdsa.Sign(rand.Reader, kp.Priv, digest[:])
+	if err != nil {
+		return ZeroSignature, err
+	}
+	// Canonical low-S normalization (s <= N/2) eliminates ECDSA signature malleability.
+	if s.Cmp(p256HalfN) > 0 {
+		s = new(big.Int).Sub(p256N, s)
+	}
+	var out Signature
+	r.FillBytes(out[0:32])
+	s.FillBytes(out[32:64])
+	return out, nil
 }
 
-func VerifySignature(compressedPub [33]byte, digest Hash, sig []byte) bool {
-	if len(sig) == 0 || len(sig) > 80 {
+func VerifySignature(compressedPub [33]byte, digest Hash, sig Signature) bool {
+	r := new(big.Int).SetBytes(sig[0:32])
+	s := new(big.Int).SetBytes(sig[32:64])
+	if r.Sign() <= 0 || r.Cmp(p256N) >= 0 || s.Sign() <= 0 || s.Cmp(p256HalfN) > 0 {
 		return false
 	}
 	x, y := elliptic.UnmarshalCompressed(elliptic.P256(), compressedPub[:])
@@ -121,7 +173,7 @@ func VerifySignature(compressedPub [33]byte, digest Hash, sig []byte) bool {
 		return false
 	}
 	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
-	return ecdsa.VerifyASN1(pub, digest[:], sig)
+	return ecdsa.Verify(pub, digest[:], r, s)
 }
 
 // Base58Check encoding/decoding (Bitcoin alphabet, 4-byte DoubleSHA256 checksum).

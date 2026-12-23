@@ -94,12 +94,13 @@ func TestSMTParallelBatchMatchesSequential(t *testing.T) {
 			initBatch[addrs[i]] = AccountState{Balance: uint64(i+1) * 50, Nonce: 1}
 		}
 	}
-	seq.ApplyBatch(initBatch)
-	par.ApplyBatchParallel(initBatch, 4)
-	if seq.Root() != par.Root() {
-		t.Fatal("initial batch root mismatch")
+	seq = seq.ApplyBatch(initBatch)
+	par = par.ApplyBatchCoW(initBatch, 4)
+	if seq.Root() != par.Root() || seq.AccountCount() != 20 || par.AccountCount() != 20 {
+		t.Fatal("initial batch root or count mismatch")
 	}
 
+	origRoot := seq.Root()
 	batch := make(map[crypto.Address]AccountState)
 	for i := 0; i < 320; i++ {
 		if i < 10 {
@@ -108,15 +109,19 @@ func TestSMTParallelBatchMatchesSequential(t *testing.T) {
 			batch[addrs[i]] = AccountState{Balance: uint64(i*7 + 1), Nonce: uint64(i % 5)}
 		}
 	}
-	rSeq := seq.ApplyBatch(batch)
-	rPar := par.ApplyBatchParallel(batch, 8)
-	if rSeq != rPar {
-		t.Fatalf("parallel SMT root %s != sequential SMT root %s", rPar, rSeq)
+	seqNext := seq.ApplyBatch(batch)
+	parNext := par.ApplyBatchCoW(batch, 8)
+	// Verify parent states were NEVER mutated (true immutable Copy-on-Write)!
+	if seq.Root() != origRoot || par.Root() != origRoot {
+		t.Fatal("CoW ApplyBatch mutated parent SMT!")
+	}
+	if seqNext.Root() != parNext.Root() || parNext.AccountCount() != 310 {
+		t.Fatalf("parallel SMT root %s != sequential SMT root %s (count=%d)", parNext.Root(), seqNext.Root(), parNext.AccountCount())
 	}
 	for _, a := range addrs {
-		acc, proof := par.Prove(a)
-		if !VerifyStateProof(a, acc, proof, rPar) {
-			t.Fatal("proof failed on parallel-committed SMT")
+		acc, proof := parNext.Prove(a)
+		if !VerifyStateProof(a, acc, proof, parNext.Root()) {
+			t.Fatal("proof failed on CoW parallel-committed SMT")
 		}
 	}
 }

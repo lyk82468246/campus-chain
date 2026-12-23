@@ -11,26 +11,41 @@ const (
 	TxCoinbase uint8 = 0
 	TxTransfer uint8 = 1
 
-	BlockReward      uint64 = 50_000
-	MaxBlockTxs             = 2000
-	MaxSignatureSize        = 80
+	BlockReward uint64 = 50_000
+	MaxBlockTxs        = 2000
+
+	// TxSize is strictly 168 bytes (8-byte word aligned, zero variable-length fields,
+	// zero heap pointers). Enables O(1) fixed-stride indexing and zero-FSM hardware decoding.
+	txBodyFixedSize = 1 + 2 + 8 + 20 + 20 + 8 + 8 + 4 + 33 // 104 bytes
+	TxSize          = txBodyFixedSize + crypto.SignatureSize // 168 bytes
 )
 
-// Transaction is a compact binary-canonical ledger operation.
+// Transaction is a strictly fixed-width 168-byte canonical binary ledger operation
+// with zero heap pointers and canonical low-S 64-byte signatures.
+//
+// Byte layout (Little-Endian, 168 bytes total):
+//   [0]        Type      (uint8)
+//   [1..2]     Network   (uint16)
+//   [3..10]    Nonce     (uint64)
+//   [11..30]   From      (20B Address)
+//   [31..50]   To        (20B Address)
+//   [51..58]   Value     (uint64)
+//   [59..66]   Fee       (uint64)
+//   [67..70]   Timestamp (uint32)
+//   [71..103]  PubKey    (33B compressed P-256)
+//   [104..167] Signature (64B fixed canonical low-S r||s)
 type Transaction struct {
-	Type      uint8          `json:"type"`
-	Network   uint16         `json:"network"`
-	Nonce     uint64         `json:"nonce"` // account nonce for transfer; block height for coinbase
-	From      crypto.Address `json:"from"`
-	To        crypto.Address `json:"to"`
-	Value     uint64         `json:"value"`
-	Fee       uint64         `json:"fee"`
-	Timestamp uint32         `json:"timestamp"`
-	PubKey    [33]byte       `json:"pub_key"`
-	Signature []byte         `json:"signature"`
+	Type      uint8            `json:"type"`
+	Network   uint16           `json:"network"`
+	Nonce     uint64           `json:"nonce"` // account nonce for transfer; block height for coinbase
+	From      crypto.Address   `json:"from"`
+	To        crypto.Address   `json:"to"`
+	Value     uint64           `json:"value"`
+	Fee       uint64           `json:"fee"`
+	Timestamp uint32           `json:"timestamp"`
+	PubKey    [33]byte         `json:"pub_key"`
+	Signature crypto.Signature `json:"signature"`
 }
-
-const txBodyFixedSize = 1 + 2 + 8 + 20 + 20 + 8 + 8 + 4 + 33 // 104 bytes
 
 func (tx Transaction) encodeBody() [txBodyFixedSize]byte {
 	var b [txBodyFixedSize]byte
@@ -51,22 +66,40 @@ func (tx Transaction) SigningDigest() crypto.Hash {
 	return crypto.SHA256(body[:])
 }
 
-func (tx Transaction) MarshalBinary() []byte {
+// EncodeBytes writes the fixed 168-byte canonical representation on the stack (0 heap allocs).
+func (tx Transaction) EncodeBytes() [TxSize]byte {
+	var out [TxSize]byte
 	body := tx.encodeBody()
-	out := make([]byte, txBodyFixedSize+2+len(tx.Signature))
 	copy(out[:txBodyFixedSize], body[:])
-	binary.LittleEndian.PutUint16(out[txBodyFixedSize:txBodyFixedSize+2], uint16(len(tx.Signature)))
-	copy(out[txBodyFixedSize+2:], tx.Signature)
+	copy(out[txBodyFixedSize:], tx.Signature[:])
 	return out
 }
 
+// EncodeInto writes the fixed 168-byte representation directly into dst[0:TxSize].
+func (tx Transaction) EncodeInto(dst []byte) {
+	dst[0] = tx.Type
+	binary.LittleEndian.PutUint16(dst[1:3], tx.Network)
+	binary.LittleEndian.PutUint64(dst[3:11], tx.Nonce)
+	copy(dst[11:31], tx.From[:])
+	copy(dst[31:51], tx.To[:])
+	binary.LittleEndian.PutUint64(dst[51:59], tx.Value)
+	binary.LittleEndian.PutUint64(dst[59:67], tx.Fee)
+	binary.LittleEndian.PutUint32(dst[67:71], tx.Timestamp)
+	copy(dst[71:104], tx.PubKey[:])
+	copy(dst[104:TxSize], tx.Signature[:])
+}
+
+func (tx Transaction) MarshalBinary() []byte {
+	raw := tx.EncodeBytes()
+	out := make([]byte, TxSize)
+	copy(out, raw[:])
+	return out
+}
+
+// UnmarshalTransaction decodes a fixed 168-byte transaction with zero heap allocations.
 func UnmarshalTransaction(b []byte) (Transaction, int, error) {
-	if len(b) < txBodyFixedSize+2 {
-		return Transaction{}, 0, errors.New("transaction buffer too short")
-	}
-	sigLen := int(binary.LittleEndian.Uint16(b[txBodyFixedSize : txBodyFixedSize+2]))
-	if sigLen > MaxSignatureSize || len(b) < txBodyFixedSize+2+sigLen {
-		return Transaction{}, 0, errors.New("invalid transaction signature length")
+	if len(b) < TxSize {
+		return Transaction{}, 0, errors.New("transaction buffer too short (expected 168 bytes)")
 	}
 	var tx Transaction
 	tx.Type = b[0]
@@ -78,23 +111,19 @@ func UnmarshalTransaction(b []byte) (Transaction, int, error) {
 	tx.Fee = binary.LittleEndian.Uint64(b[59:67])
 	tx.Timestamp = binary.LittleEndian.Uint32(b[67:71])
 	copy(tx.PubKey[:], b[71:104])
-	if sigLen > 0 {
-		tx.Signature = make([]byte, sigLen)
-		copy(tx.Signature, b[txBodyFixedSize+2:txBodyFixedSize+2+sigLen])
-	}
-	return tx, txBodyFixedSize + 2 + sigLen, nil
+	copy(tx.Signature[:], b[104:TxSize])
+	return tx, TxSize, nil
 }
 
 func (tx Transaction) Hash() crypto.Hash {
-	return crypto.DoubleSHA256(tx.MarshalBinary())
+	raw := tx.EncodeBytes()
+	return crypto.DoubleSHA256(raw[:])
 }
 
-func (tx Transaction) WireSize() int {
-	return txBodyFixedSize + 2 + len(tx.Signature)
-}
+func (tx Transaction) WireSize() int { return TxSize }
 
 func (tx Transaction) FeeRate() float64 {
-	return float64(tx.Fee) / float64(tx.WireSize())
+	return float64(tx.Fee) / float64(TxSize)
 }
 
 func NewCoinbase(to crypto.Address, height uint32, reward uint64, timestamp uint32) Transaction {
@@ -134,7 +163,7 @@ func NewTransfer(kp *crypto.KeyPair, to crypto.Address, value, fee, nonce uint64
 	return tx, nil
 }
 
-// ValidateStateless checks structural invariants and verifies the ECDSA signature.
+// ValidateStateless checks structural invariants and verifies the canonical low-S ECDSA signature.
 // It is completely stateless and safe to run concurrently across all CPU cores.
 func (tx Transaction) ValidateStateless() error {
 	if tx.Network != NetworkMagic {
@@ -153,7 +182,7 @@ func (tx Transaction) ValidateStateless() error {
 		return errors.New("public key does not match sender address")
 	}
 	if !crypto.VerifySignature(tx.PubKey, tx.SigningDigest(), tx.Signature) {
-		return errors.New("invalid ECDSA signature")
+		return errors.New("invalid or non-canonical ECDSA signature")
 	}
 	return nil
 }

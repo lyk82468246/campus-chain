@@ -110,3 +110,55 @@ func TestThreeNodeTCPSyncAndLightClientCatchesMaliciousNode(t *testing.T) {
 		t.Fatalf("expected light client to catch malicious node with ErrForgedStateProof, got %v", err)
 	}
 }
+
+// TestCompactBlockMempoolHitAndPartialGapRecovery verifies BIP-152 Compact Blocks:
+//   - Case 1: Peer has all txs in Mempool -> 0 gap requests, instant reconstruction
+//   - Case 2: Peer is missing a tx -> requests ONLY missing index via MsgGetBlockTxn
+func TestCompactBlockMempoolHitAndPartialGapRecovery(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	bc1, _ := chain.New(chain.Config{Params: params})
+	bc2, _ := chain.New(chain.Config{Params: params})
+
+	n1, _ := NewNode(bc1, NodeConfig{P2PAddr: "127.0.0.1:0"})
+	defer n1.Close()
+	n2, _ := NewNode(bc2, NodeConfig{P2PAddr: "127.0.0.1:0", SeedPeers: []string{n1.P2PAddr()}})
+	defer n2.Close()
+
+	alice, _ := crypto.GenerateKeyPair()
+	bob, _ := crypto.GenerateKeyPair()
+
+	// Block 1 funds Alice.
+	if _, _, _, err := n1.MineAndBroadcast(context.Background(), alice.Address()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 3*time.Second, func() bool { return bc2.Height() == 1 }, "sync block 1")
+
+	// Case 1: Broadcast tx1 so N2 has it in Mempool -> Compact Block reconstructs with 0 gap requests!
+	tx1, _ := core.NewTransfer(alice, bob.Address(), 1000, 10, 0, uint32(time.Now().Unix()))
+	if _, err := n1.SubmitAndBroadcast(tx1); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 3*time.Second, func() bool { return len(bc2.Pending()) == 1 }, "n2 mempool tx1")
+	if _, _, _, err := n1.MineAndBroadcast(context.Background(), alice.Address()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 3*time.Second, func() bool { return bc2.Height() == 2 }, "n2 compact block 2")
+	if n2.CompactReconstructed.Load() < 2 || n2.CompactGapRequests.Load() != 0 {
+		t.Fatalf("expected zero-gap compact reconstruction, got reconstructed=%d gaps=%d",
+			n2.CompactReconstructed.Load(), n2.CompactGapRequests.Load())
+	}
+
+	// Case 2: Submit tx2 ONLY to N1's local chain (bypassing gossip) so N2 misses tx2 -> triggers MsgGetBlockTxn!
+	tx2, _ := core.NewTransfer(alice, bob.Address(), 2000, 20, 1, uint32(time.Now().Unix())+1)
+	if _, err := bc1.SubmitTx(tx2); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := n1.MineAndBroadcast(context.Background(), alice.Address()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 3*time.Second, func() bool { return bc2.Height() == 3 && bc2.Account(bob.Address()).Balance == 3000 }, "n2 compact block 3 gap recovery")
+	if n2.CompactGapRequests.Load() != 1 {
+		t.Fatalf("expected exactly 1 compact gap request, got %d", n2.CompactGapRequests.Load())
+	}
+}

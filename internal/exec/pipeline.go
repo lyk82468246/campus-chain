@@ -115,7 +115,7 @@ func ExecuteBlockWithOptions(base *state.SMT, block core.Block, mode ExecMode, w
 	}
 	cb := block.Transactions[0]
 	if cb.Type != core.TxCoinbase || cb.Network != core.NetworkMagic ||
-		!cb.From.IsZero() || cb.To.IsZero() || len(cb.Signature) != 0 ||
+		!cb.From.IsZero() || cb.To.IsZero() || !cb.Signature.IsZero() ||
 		cb.Fee != 0 || cb.Nonce != uint64(block.Header.Height) ||
 		cb.Timestamp != block.Header.Timestamp {
 		return nil, PipelineMetrics{}, errors.New("invalid coinbase transaction")
@@ -188,15 +188,16 @@ func ExecuteBlockWithOptions(base *state.SMT, block core.Block, mode ExecMode, w
 	minerAcc.Balance += cb.Value
 	dirty[cb.To] = minerAcc
 
-	// Stage 3: Incremental SMT State Commitment (Serial or 8-Way Parallel Subtree)
+	// Stage 3: Immutable Path-Copying (CoW) SMT State Commitment
+	// Zero full-tree clone: shares all unmodified subtrees immutably with parent state.
 	t3 := time.Now()
-	nextState := base.Clone()
-	var stateRoot crypto.Hash
+	var nextState *state.SMT
 	if parallelSMT && workers > 1 {
-		stateRoot = nextState.ApplyBatchParallel(dirty, workers)
+		nextState = base.ApplyBatchCoW(dirty, workers)
 	} else {
-		stateRoot = nextState.ApplyBatch(dirty)
+		nextState = base.ApplyBatch(dirty)
 	}
+	stateRoot := nextState.Root()
 	smtDur := time.Since(t3)
 
 	metrics := PipelineMetrics{

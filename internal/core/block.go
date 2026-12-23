@@ -44,26 +44,23 @@ func GenesisBlock(genesisBits uint32, emptyStateRoot crypto.Hash) Block {
 	}
 }
 
+// MarshalBinary encodes the block in a single contiguous allocation:
+//   [116B Header][4B TxCount][TxCount * 168B Fixed Transactions]
+// Enables O(1) stride indexing (offset = 120 + i*168) with zero per-tx allocations.
 func (b Block) MarshalBinary() []byte {
 	hdr := b.Header.EncodeBytes()
-	size := HeaderSize + 4
-	encodedTxs := make([][]byte, len(b.Transactions))
-	for i, tx := range b.Transactions {
-		raw := tx.MarshalBinary()
-		encodedTxs[i] = raw
-		size += len(raw)
-	}
-	out := make([]byte, size)
+	out := make([]byte, HeaderSize+4+len(b.Transactions)*TxSize)
 	copy(out[:HeaderSize], hdr[:])
 	binary.LittleEndian.PutUint32(out[HeaderSize:HeaderSize+4], uint32(len(b.Transactions)))
 	off := HeaderSize + 4
-	for _, raw := range encodedTxs {
-		copy(out[off:], raw)
-		off += len(raw)
+	for i := range b.Transactions {
+		b.Transactions[i].EncodeInto(out[off : off+TxSize])
+		off += TxSize
 	}
 	return out
 }
 
+// UnmarshalBlock decodes a full block with a single slice allocation (zero per-tx heap allocs).
 func UnmarshalBlock(data []byte) (Block, error) {
 	if len(data) < HeaderSize+4 {
 		return Block{}, errors.New("block buffer too short")
@@ -76,18 +73,19 @@ func UnmarshalBlock(data []byte) (Block, error) {
 	if txCount > MaxBlockTxs+1 {
 		return Block{}, errors.New("block exceeds max transaction count")
 	}
+	expectedLen := HeaderSize + 4 + txCount*TxSize
+	if len(data) != expectedLen {
+		return Block{}, errors.New("block byte length mismatch for fixed 168B transactions")
+	}
+	txs := make([]Transaction, txCount)
 	off := HeaderSize + 4
-	txs := make([]Transaction, 0, txCount)
 	for i := 0; i < txCount; i++ {
-		tx, n, err := UnmarshalTransaction(data[off:])
+		tx, _, err := UnmarshalTransaction(data[off : off+TxSize])
 		if err != nil {
 			return Block{}, err
 		}
-		txs = append(txs, tx)
-		off += n
-	}
-	if off != len(data) {
-		return Block{}, errors.New("trailing bytes in block")
+		txs[i] = tx
+		off += TxSize
 	}
 	return Block{Header: hdr, Transactions: txs}, nil
 }

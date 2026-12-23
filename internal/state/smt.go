@@ -29,8 +29,6 @@ func (a AccountState) EncodeBytes() [16]byte {
 var defaultHashes [TreeDepth + 1]crypto.Hash
 
 func init() {
-	// defaultHashes[0] is the empty leaf (ZeroHash).
-	// defaultHashes[h] is the root of an empty subtree of height h.
 	for h := 1; h <= TreeDepth; h++ {
 		defaultHashes[h] = crypto.HashDomain(
 			crypto.DomainSMTNode,
@@ -76,6 +74,8 @@ func hashUpSingle(keyHash, leafHash crypto.Hash, fromDepth int) crypto.Hash {
 	return cur
 }
 
+// smtNode is strictly immutable once constructed, enabling lock-free structural sharing
+// (Copy-on-Write path copying) across every historical block state in the DAG.
 type smtNode struct {
 	hash     crypto.Hash
 	left     *smtNode
@@ -83,43 +83,39 @@ type smtNode struct {
 	isLeaf   bool
 	keyHash  crypto.Hash
 	leafHash crypto.Hash
+	account  AccountState
 }
 
-func (n *smtNode) clone() *smtNode {
+func (n *smtNode) cloneDeep() *smtNode {
 	if n == nil {
 		return nil
 	}
 	cp := *n
 	if !n.isLeaf {
-		cp.left = n.left.clone()
-		cp.right = n.right.clone()
+		cp.left = n.left.cloneDeep()
+		cp.right = n.right.cloneDeep()
 	}
 	return &cp
 }
 
-// SMT is a canonical 256-level Sparse Merkle Tree with shortcut leaf nodes.
-// Memory is O(number of active accounts) while preserving exact 256-level roots
-// and supporting both inclusion and non-inclusion cryptographic proofs.
+// SMT is a persistent, immutable 256-level Sparse Merkle Tree with shortcut leaf nodes
+// and Copy-on-Write (Path-Copying) structural sharing.
+//
+// Updating k accounts out of N allocates only O(k log N) new nodes while sharing all
+// unmodified subtrees immutably with the parent block state (zero full-tree clone).
 type SMT struct {
-	root     *smtNode
-	accounts map[crypto.Address]AccountState
+	root  *smtNode
+	count int
 }
 
 func NewSMT() *SMT {
-	return &SMT{
-		accounts: make(map[crypto.Address]AccountState),
-	}
+	return &SMT{}
 }
 
-func (t *SMT) Clone() *SMT {
-	accounts := make(map[crypto.Address]AccountState, len(t.accounts))
-	for k, v := range t.accounts {
-		accounts[k] = v
-	}
-	return &SMT{
-		root:     t.root.clone(),
-		accounts: accounts,
-	}
+// CloneDeep performs a legacy full-tree recursive copy (kept strictly as the ablation
+// baseline to quantify CoW path-copying memory and latency savings).
+func (t *SMT) CloneDeep() *SMT {
+	return &SMT{root: t.root.cloneDeep(), count: t.count}
 }
 
 func (t *SMT) Root() crypto.Hash {
@@ -129,46 +125,64 @@ func (t *SMT) Root() crypto.Hash {
 	return t.root.hash
 }
 
-func (t *SMT) Get(addr crypto.Address) AccountState {
-	return t.accounts[addr]
-}
-
 func (t *SMT) AccountCount() int {
-	return len(t.accounts)
+	return t.count
 }
 
-func (t *SMT) SnapshotAccounts() map[crypto.Address]AccountState {
-	out := make(map[crypto.Address]AccountState, len(t.accounts))
-	for k, v := range t.accounts {
-		out[k] = v
+// Get looks up an account directly in the immutable shortcut tree in O(log K) hops
+// with zero locks and zero map-cloning overhead.
+func (t *SMT) Get(addr crypto.Address) AccountState {
+	kh := accountKeyHash(addr)
+	cur := t.root
+	for d := 0; d < TreeDepth && cur != nil; d++ {
+		if cur.isLeaf {
+			if cur.keyHash == kh {
+				return cur.account
+			}
+			return AccountState{}
+		}
+		if getBit(kh, d) == 0 {
+			cur = cur.left
+		} else {
+			cur = cur.right
+		}
 	}
-	return out
+	return AccountState{}
 }
 
+// Set updates a single account in place on this SMT handle via path copying
+// (safe when the caller exclusively owns t; does not mutate any shared parent nodes).
 func (t *SMT) Set(addr crypto.Address, acc AccountState) {
-	if acc.IsEmpty() {
-		delete(t.accounts, addr)
-	} else {
-		t.accounts[addr] = acc
-	}
 	kh := accountKeyHash(addr)
 	lh := hashLeaf(kh, acc)
-	t.root = updateNode(t.root, kh, lh, 0)
+	newRoot, delta := updateNodeCoW(t.root, kh, lh, acc, 0)
+	t.root = newRoot
+	t.count += delta
 }
 
-// ApplyBatch updates a set of dirty accounts sequentially and returns the resulting StateRoot.
-func (t *SMT) ApplyBatch(dirty map[crypto.Address]AccountState) crypto.Hash {
+// ApplyBatch updates a set of dirty accounts via immutable path copying and returns
+// a new *SMT sharing all untouched subtrees with t (t is never mutated).
+func (t *SMT) ApplyBatch(dirty map[crypto.Address]AccountState) *SMT {
+	root := t.root
+	count := t.count
 	for addr, acc := range dirty {
-		t.Set(addr, acc)
+		kh := accountKeyHash(addr)
+		lh := hashLeaf(kh, acc)
+		var delta int
+		root, delta = updateNodeCoW(root, kh, lh, acc, 0)
+		count += delta
 	}
-	return t.Root()
+	return &SMT{root: root, count: count}
 }
 
-// ApplyBatchParallel eliminates the Stage-3 Amdahl bottleneck on low-contention blocks
-// by partitioning the 256-level SMT across the top 3 key-hash prefix bits (8 independent
-// subtrees), updating all active subtrees concurrently without locks, and canonically
-// reducing the top 3 levels back into the root. Bit-for-bit identical to ApplyBatch.
-func (t *SMT) ApplyBatchParallel(dirty map[crypto.Address]AccountState, workers int) crypto.Hash {
+// ApplyBatchCoW returns a new immutable *SMT using Copy-on-Write path copying.
+// When workers > 1 and len(dirty) >= 16, it partitions dirty accounts across the top 3
+// key-hash prefix bits (8 independent subtrees) for lock-free parallel commitment while
+// preserving 100% structural sharing with unmodified subtrees of t.
+func (t *SMT) ApplyBatchCoW(dirty map[crypto.Address]AccountState, workers int) *SMT {
+	if len(dirty) == 0 {
+		return &SMT{root: t.root, count: t.count}
+	}
 	if workers <= 1 || len(dirty) < 16 {
 		return t.ApplyBatch(dirty)
 	}
@@ -179,27 +193,26 @@ func (t *SMT) ApplyBatchParallel(dirty map[crypto.Address]AccountState, workers 
 	)
 
 	type kv struct {
-		kh crypto.Hash
-		lh crypto.Hash
+		kh  crypto.Hash
+		lh  crypto.Hash
+		acc AccountState
 	}
 	var buckets [numBuckets][]kv
 	for addr, acc := range dirty {
-		if acc.IsEmpty() {
-			delete(t.accounts, addr)
-		} else {
-			t.accounts[addr] = acc
-		}
 		kh := accountKeyHash(addr)
 		lh := hashLeaf(kh, acc)
 		b := kh[0] >> (8 - splitDepth)
-		buckets[b] = append(buckets[b], kv{kh: kh, lh: lh})
+		buckets[b] = append(buckets[b], kv{kh: kh, lh: lh, acc: acc})
 	}
 
 	var subs [numBuckets]*smtNode
 	splitSubtrees(t.root, 0, 0, splitDepth, &subs)
 
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
+	var (
+		deltas [numBuckets]int
+		wg     sync.WaitGroup
+		sem    = make(chan struct{}, workers)
+	)
 	for b := 0; b < numBuckets; b++ {
 		if len(buckets[b]) == 0 {
 			continue
@@ -212,17 +225,106 @@ func (t *SMT) ApplyBatchParallel(dirty map[crypto.Address]AccountState, workers 
 				wg.Done()
 			}()
 			node := subs[idx]
+			var dSum int
 			for _, item := range buckets[idx] {
-				node = updateNode(node, item.kh, item.lh, splitDepth)
+				var d int
+				node, d = updateNodeCoW(node, item.kh, item.lh, item.acc, splitDepth)
+				dSum += d
 			}
 			subs[idx] = node
+			deltas[idx] = dSum
 		}(b)
 	}
 	wg.Wait()
 
-	// Canonically reduce the 8 depth-3 subtrees through depths 2 -> 1 -> 0.
-	t.root = mergeSubtrees(subs[:], 0)
-	return t.Root()
+	totalDelta := 0
+	for _, d := range deltas {
+		totalDelta += d
+	}
+	return &SMT{
+		root:  mergeSubtrees(subs[:], 0),
+		count: t.count + totalDelta,
+	}
+}
+
+func nodeHash(n *smtNode, depth int) crypto.Hash {
+	if n == nil {
+		return defaultHashes[TreeDepth-depth]
+	}
+	return n.hash
+}
+
+// updateNodeCoW returns a new immutable subtree root and the active-account count delta (-1, 0, +1).
+// Existing nodes are NEVER mutated in place.
+func updateNodeCoW(n *smtNode, keyHash, leafHash crypto.Hash, acc AccountState, depth int) (*smtNode, int) {
+	if depth == TreeDepth {
+		if leafHash.IsZero() {
+			if n == nil {
+				return nil, 0
+			}
+			return nil, -1
+		}
+		delta := 0
+		if n == nil {
+			delta = 1
+		}
+		return &smtNode{
+			hash:     leafHash,
+			isLeaf:   true,
+			keyHash:  keyHash,
+			leafHash: leafHash,
+			account:  acc,
+		}, delta
+	}
+
+	if n == nil {
+		if leafHash.IsZero() {
+			return nil, 0
+		}
+		return &smtNode{
+			hash:     hashUpSingle(keyHash, leafHash, depth),
+			isLeaf:   true,
+			keyHash:  keyHash,
+			leafHash: leafHash,
+			account:  acc,
+		}, 1
+	}
+
+	if n.isLeaf {
+		if n.keyHash == keyHash {
+			if leafHash.IsZero() {
+				return nil, -1
+			}
+			return &smtNode{
+				hash:     hashUpSingle(keyHash, leafHash, depth),
+				isLeaf:   true,
+				keyHash:  keyHash,
+				leafHash: leafHash,
+				account:  acc,
+			}, 0
+		}
+		if leafHash.IsZero() {
+			return n, 0 // deleting a non-existent key is a zero-alloc no-op
+		}
+		// Split shortcut leaf into a new immutable branch and insert both keys.
+		var left, right *smtNode
+		if getBit(n.keyHash, depth) == 0 {
+			left, _ = updateNodeCoW(nil, n.keyHash, n.leafHash, n.account, depth+1)
+		} else {
+			right, _ = updateNodeCoW(nil, n.keyHash, n.leafHash, n.account, depth+1)
+		}
+		branch := &smtNode{left: left, right: right}
+		return updateNodeCoW(branch, keyHash, leafHash, acc, depth)
+	}
+
+	left, right := n.left, n.right
+	var delta int
+	if getBit(keyHash, depth) == 0 {
+		left, delta = updateNodeCoW(left, keyHash, leafHash, acc, depth+1)
+	} else {
+		right, delta = updateNodeCoW(right, keyHash, leafHash, acc, depth+1)
+	}
+	return combineCanonical(left, right, depth), delta
 }
 
 func splitSubtrees(n *smtNode, prefix, depth, targetDepth int, out *[8]*smtNode) {
@@ -240,6 +342,7 @@ func splitSubtrees(n *smtNode, prefix, depth, targetDepth int, out *[8]*smtNode)
 			isLeaf:   true,
 			keyHash:  n.keyHash,
 			leafHash: n.leafHash,
+			account:  n.account,
 		}
 		return
 	}
@@ -267,6 +370,7 @@ func combineCanonical(left, right *smtNode, depth int) *smtNode {
 			isLeaf:   true,
 			keyHash:  right.keyHash,
 			leafHash: right.leafHash,
+			account:  right.account,
 		}
 	}
 	if right == nil && left.isLeaf {
@@ -275,6 +379,7 @@ func combineCanonical(left, right *smtNode, depth int) *smtNode {
 			isLeaf:   true,
 			keyHash:  left.keyHash,
 			leafHash: left.leafHash,
+			account:  left.account,
 		}
 	}
 	lh := nodeHash(left, depth+1)
@@ -284,94 +389,4 @@ func combineCanonical(left, right *smtNode, depth int) *smtNode {
 		left:  left,
 		right: right,
 	}
-}
-
-func nodeHash(n *smtNode, depth int) crypto.Hash {
-	if n == nil {
-		return defaultHashes[TreeDepth-depth]
-	}
-	return n.hash
-}
-
-func updateNode(n *smtNode, keyHash, leafHash crypto.Hash, depth int) *smtNode {
-	if depth == TreeDepth {
-		if leafHash.IsZero() {
-			return nil
-		}
-		return &smtNode{
-			hash:     leafHash,
-			isLeaf:   true,
-			keyHash:  keyHash,
-			leafHash: leafHash,
-		}
-	}
-
-	if n == nil {
-		if leafHash.IsZero() {
-			return nil
-		}
-		return &smtNode{
-			hash:     hashUpSingle(keyHash, leafHash, depth),
-			isLeaf:   true,
-			keyHash:  keyHash,
-			leafHash: leafHash,
-		}
-	}
-
-	if n.isLeaf {
-		if n.keyHash == keyHash {
-			if leafHash.IsZero() {
-				return nil
-			}
-			return &smtNode{
-				hash:     hashUpSingle(keyHash, leafHash, depth),
-				isLeaf:   true,
-				keyHash:  keyHash,
-				leafHash: leafHash,
-			}
-		}
-		if leafHash.IsZero() {
-			return n // deleting a non-existent key is a no-op
-		}
-		// Split shortcut leaf into a branch and re-insert both keys.
-		branch := &smtNode{}
-		if getBit(n.keyHash, depth) == 0 {
-			branch.left = updateNode(nil, n.keyHash, n.leafHash, depth+1)
-		} else {
-			branch.right = updateNode(nil, n.keyHash, n.leafHash, depth+1)
-		}
-		return updateNode(branch, keyHash, leafHash, depth)
-	}
-
-	if getBit(keyHash, depth) == 0 {
-		n.left = updateNode(n.left, keyHash, leafHash, depth+1)
-	} else {
-		n.right = updateNode(n.right, keyHash, leafHash, depth+1)
-	}
-
-	// Collapse back to canonical shortcut form when <= 1 leaf remains.
-	if n.left == nil && n.right == nil {
-		return nil
-	}
-	if n.left == nil && n.right.isLeaf {
-		return &smtNode{
-			hash:     hashUpSingle(n.right.keyHash, n.right.leafHash, depth),
-			isLeaf:   true,
-			keyHash:  n.right.keyHash,
-			leafHash: n.right.leafHash,
-		}
-	}
-	if n.right == nil && n.left.isLeaf {
-		return &smtNode{
-			hash:     hashUpSingle(n.left.keyHash, n.left.leafHash, depth),
-			isLeaf:   true,
-			keyHash:  n.left.keyHash,
-			leafHash: n.left.leafHash,
-		}
-	}
-
-	lh := nodeHash(n.left, depth+1)
-	rh := nodeHash(n.right, depth+1)
-	n.hash = crypto.HashDomain(crypto.DomainSMTNode, lh[:], rh[:])
-	return n
 }

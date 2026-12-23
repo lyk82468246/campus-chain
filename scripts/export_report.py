@@ -92,17 +92,17 @@ def generate_arch_svg(png_dir=None):
         "#E6F7F4", "#00A896", tc="#006D62")
 
     box(28.0, 22.5, 32.0, 10.2, "原生 TCP 二进制 P2P 网络层",
-        ["Version/VerAck 握手与邻居发现", "Inv/GetData 去重 · Headers-First", "指数 BlockLocator · Proof 响应"],
+        ["Version/VerAck 握手与邻居发现", "Headers-First · 指数 BlockLocator", "BIP-152 紧致块 (省96%) · SPV 证明"],
         "#FFFFFF", "#2E86AB")
     box(63.2, 22.5, 33.5, 10.2, "费率优先 + RBF 交易池 & 区块 DAG",
-        ["按 fee/byte 排序 · 支持 RBF 替换", "累计工作量最重链 (Chainwork)", "分叉重组 (Reorg) 与孤块回池"],
+        ["168B 定长交易 + 低-S 抗延展签名", "累计工作量最重链 (Chainwork)", "分叉重组 (Reorg) 与孤块回池"],
         "#FFFFFF", "#F18F01", tc="#9C5700")
 
     box(28.0, 3.2, 32.0, 15.8, "硬件友好 PoW 共识引擎",
         ["• 116B 定长头 (严格 2 SHA-256 组)", "• Chunk 0 Midstate 预计算 (0 alloc)", "• 64B Cache-Line 对齐多核 SPMD", "• 256-bit nBits + LWMA-1 调难"],
         "#FFF8F0", "#C73E1D", tc="#9E2A14")
     box(63.2, 3.2, 33.5, 15.8, "四级并行区块验证流水线",
-        ["Stage 1: 多核无状态 ECDSA 验签", "Stage 2: Static DAG / Block-STM", "Stage 3: 8路前缀分片并行 SMT", "Stage 4: 节点隔离 CRC32 WAL"],
+        ["Stage 1: 多核低-S ECDSA 验签", "Stage 2: Static DAG / Block-STM", "Stage 3: 8路并行不可变 CoW SMT", "Stage 4: 节点隔离 CRC32 WAL"],
         "#F0F7FF", "#1B365D", tc="#1B365D")
 
     arrow(22.1, 28.0, 27.6, 28.0)

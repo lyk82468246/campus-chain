@@ -28,6 +28,9 @@ const (
 	MsgTxProof       byte = 12
 	MsgGetStateProof byte = 13
 	MsgStateProof    byte = 14
+	MsgCompactBlock  byte = 15 // BIP-152 style: 116B header + 168B coinbase + 6B short txids
+	MsgGetBlockTxn   byte = 16 // request only missing tx indices from a compact block
+	MsgBlockTxn      byte = 17 // return only missing 168B transactions
 
 	InvBlock byte = 1
 	InvTx    byte = 2
@@ -374,4 +377,158 @@ func UnmarshalStateProofResp(b []byte) (StateProofResp, error) {
 		return StateProofResp{}, err
 	}
 	return StateProofResp{Header: hdr, Address: addr, Account: acc, Proof: proof}, nil
+}
+
+// --- BIP-152 Compact Block Wire Codec ---
+
+type ShortID [6]byte
+
+// ComputeShortTxID derives a 6-byte block-salted transaction identifier for Compact Blocks.
+func ComputeShortTxID(blockHash, txHash crypto.Hash) ShortID {
+	var buf [64]byte
+	copy(buf[:32], blockHash[:])
+	copy(buf[32:], txHash[:])
+	sum := crypto.SHA256(buf[:])
+	var sid ShortID
+	copy(sid[:], sum[:6])
+	return sid
+}
+
+type CompactBlock struct {
+	Header   core.BlockHeader
+	Coinbase core.Transaction
+	ShortIDs []ShortID
+}
+
+func BuildCompactBlock(blk core.Block) CompactBlock {
+	bh := blk.Hash()
+	cb := CompactBlock{Header: blk.Header}
+	if len(blk.Transactions) > 0 {
+		cb.Coinbase = blk.Transactions[0]
+	}
+	if len(blk.Transactions) > 1 {
+		cb.ShortIDs = make([]ShortID, len(blk.Transactions)-1)
+		for i, tx := range blk.Transactions[1:] {
+			cb.ShortIDs[i] = ComputeShortTxID(bh, tx.Hash())
+		}
+	}
+	return cb
+}
+
+func (c CompactBlock) MarshalBinary() []byte {
+	hdr := c.Header.EncodeBytes()
+	out := make([]byte, core.HeaderSize+core.TxSize+4+len(c.ShortIDs)*6)
+	copy(out[:core.HeaderSize], hdr[:])
+	c.Coinbase.EncodeInto(out[core.HeaderSize : core.HeaderSize+core.TxSize])
+	off := core.HeaderSize + core.TxSize
+	binary.LittleEndian.PutUint32(out[off:off+4], uint32(len(c.ShortIDs)))
+	off += 4
+	for _, sid := range c.ShortIDs {
+		copy(out[off:off+6], sid[:])
+		off += 6
+	}
+	return out
+}
+
+func UnmarshalCompactBlock(b []byte) (CompactBlock, error) {
+	minSz := core.HeaderSize + core.TxSize + 4
+	if len(b) < minSz {
+		return CompactBlock{}, errors.New("compact block too short")
+	}
+	hdr, err := core.DecodeHeader(b[:core.HeaderSize])
+	if err != nil {
+		return CompactBlock{}, err
+	}
+	cbTx, _, err := core.UnmarshalTransaction(b[core.HeaderSize : core.HeaderSize+core.TxSize])
+	if err != nil {
+		return CompactBlock{}, err
+	}
+	off := core.HeaderSize + core.TxSize
+	n := int(binary.LittleEndian.Uint32(b[off : off+4]))
+	off += 4
+	if n > core.MaxBlockTxs || len(b) != off+n*6 {
+		return CompactBlock{}, errors.New("invalid compact block short-id count")
+	}
+	sids := make([]ShortID, n)
+	for i := 0; i < n; i++ {
+		copy(sids[i][:], b[off:off+6])
+		off += 6
+	}
+	return CompactBlock{Header: hdr, Coinbase: cbTx, ShortIDs: sids}, nil
+}
+
+type GetBlockTxn struct {
+	BlockHash crypto.Hash
+	Indices   []uint32 // 1-based indices into Block.Transactions
+}
+
+func (g GetBlockTxn) MarshalBinary() []byte {
+	out := make([]byte, 32+4+len(g.Indices)*4)
+	copy(out[:32], g.BlockHash[:])
+	binary.LittleEndian.PutUint32(out[32:36], uint32(len(g.Indices)))
+	off := 36
+	for _, idx := range g.Indices {
+		binary.LittleEndian.PutUint32(out[off:off+4], idx)
+		off += 4
+	}
+	return out
+}
+
+func UnmarshalGetBlockTxn(b []byte) (GetBlockTxn, error) {
+	if len(b) < 36 {
+		return GetBlockTxn{}, errors.New("getblocktxn too short")
+	}
+	var g GetBlockTxn
+	copy(g.BlockHash[:], b[:32])
+	n := int(binary.LittleEndian.Uint32(b[32:36]))
+	if n > core.MaxBlockTxs || len(b) != 36+n*4 {
+		return GetBlockTxn{}, errors.New("invalid getblocktxn length")
+	}
+	g.Indices = make([]uint32, n)
+	off := 36
+	for i := 0; i < n; i++ {
+		g.Indices[i] = binary.LittleEndian.Uint32(b[off : off+4])
+		off += 4
+	}
+	return g, nil
+}
+
+type BlockTxn struct {
+	BlockHash crypto.Hash
+	Txs       []core.Transaction
+}
+
+func (bt BlockTxn) MarshalBinary() []byte {
+	out := make([]byte, 32+4+len(bt.Txs)*core.TxSize)
+	copy(out[:32], bt.BlockHash[:])
+	binary.LittleEndian.PutUint32(out[32:36], uint32(len(bt.Txs)))
+	off := 36
+	for i := range bt.Txs {
+		bt.Txs[i].EncodeInto(out[off : off+core.TxSize])
+		off += core.TxSize
+	}
+	return out
+}
+
+func UnmarshalBlockTxn(b []byte) (BlockTxn, error) {
+	if len(b) < 36 {
+		return BlockTxn{}, errors.New("blocktxn too short")
+	}
+	var bt BlockTxn
+	copy(bt.BlockHash[:], b[:32])
+	n := int(binary.LittleEndian.Uint32(b[32:36]))
+	if n > core.MaxBlockTxs || len(b) != 36+n*core.TxSize {
+		return BlockTxn{}, errors.New("invalid blocktxn length")
+	}
+	bt.Txs = make([]core.Transaction, n)
+	off := 36
+	for i := 0; i < n; i++ {
+		tx, _, err := core.UnmarshalTransaction(b[off : off+core.TxSize])
+		if err != nil {
+			return BlockTxn{}, err
+		}
+		bt.Txs[i] = tx
+		off += core.TxSize
+	}
+	return bt, nil
 }

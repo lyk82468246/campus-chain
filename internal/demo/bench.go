@@ -1,7 +1,9 @@
 package demo
 
 import (
+	"bytes"
 	"encoding/binary"
+	"encoding/gob"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -16,6 +18,7 @@ import (
 	"campus-chain/internal/core"
 	"campus-chain/internal/crypto"
 	"campus-chain/internal/exec"
+	"campus-chain/internal/p2p"
 	"campus-chain/internal/state"
 )
 
@@ -56,6 +59,38 @@ type SPVMetrics struct {
 	CompactSMTNonBytes int     `json:"compact_smt_non_bytes"`
 }
 
+type DecodeBenchPoint struct {
+	Codec     string  `json:"codec"`
+	WireBytes int     `json:"wire_bytes"`
+	LatencyUs float64 `json:"latency_us"`
+	AllocKB   float64 `json:"alloc_kb"`
+	Allocs    uint64  `json:"allocs"`
+}
+
+type CoWBenchMetrics struct {
+	Accounts        int     `json:"accounts"`
+	DirtyPerBlock   int     `json:"dirty_per_block"`
+	FullCloneUs     float64 `json:"full_clone_us"`
+	FullCloneKB     float64 `json:"full_clone_kb"`
+	FullCloneAllocs uint64  `json:"full_clone_allocs"`
+	CoWUs           float64 `json:"cow_us"`
+	CoWKB           float64 `json:"cow_kb"`
+	CoWAllocs       uint64  `json:"cow_allocs"`
+}
+
+type CompactBlockMetrics struct {
+	TxCount        int     `json:"tx_count"`
+	FullBlockBytes int     `json:"full_block_bytes"`
+	CompactBytes   int     `json:"compact_bytes"`
+	SavedPct       float64 `json:"saved_pct"`
+}
+
+type HardwareMetrics struct {
+	Decode  []DecodeBenchPoint  `json:"block_decode_500tx"`
+	CoWSMT  CoWBenchMetrics     `json:"cow_smt_10k"`
+	Compact CompactBlockMetrics `json:"compact_block_500tx"`
+}
+
 type BenchReport struct {
 	CPU      string          `json:"cpu"`
 	GoVer    string          `json:"go_version"`
@@ -63,6 +98,7 @@ type BenchReport struct {
 	Amdahl   []PipelinePoint `json:"amdahl_smt_ablation"`
 	ThreeWay []PipelinePoint `json:"three_way_exec"`
 	SPV      SPVMetrics      `json:"spv"`
+	Hardware HardwareMetrics `json:"hardware_friendliness"`
 }
 
 // RunAblationBenchmarks executes reproducible microarchitectural ablations and optionally writes JSON metrics.
@@ -84,6 +120,8 @@ func RunAblationBenchmarks(jsonOut string) error {
 	}
 	fmt.Println()
 	report.SPV = benchSPVFootprint()
+	fmt.Println()
+	report.Hardware = benchHardwareFriendliness()
 
 	if jsonOut != "" {
 		if err := os.MkdirAll(filepath.Dir(jsonOut), 0o755); err != nil {
@@ -443,4 +481,119 @@ func benchSPVFootprint() SPVMetrics {
 	fmt.Printf("| Bitmap-Compressed SMT Non-Inclusion Proof | %d | %.1fx smaller than naive SMT |\n",
 		m.CompactSMTNonBytes, float64(m.NaiveSMTProofBytes)/float64(m.CompactSMTNonBytes))
 	return m
+}
+
+func measureMemAndTime(iters int, fn func()) (avgUs float64, avgBytes float64, avgAllocs uint64) {
+	fn() // warmup
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	start := time.Now()
+	for i := 0; i < iters; i++ {
+		fn()
+	}
+	elapsed := time.Since(start)
+	runtime.ReadMemStats(&m1)
+	avgUs = float64(elapsed.Microseconds()) / float64(iters)
+	avgBytes = float64(m1.TotalAlloc-m0.TotalAlloc) / float64(iters)
+	avgAllocs = (m1.Mallocs - m0.Mallocs) / uint64(iters)
+	return
+}
+
+func benchHardwareFriendliness() HardwareMetrics {
+	fmt.Println("## Experiment 4: Hardware-Friendliness Horizontal Ablation (Wire Decode, CoW SMT & Compact Blocks)")
+
+	// Build a realistic 500-tx block.
+	_, blk, _ := buildWorkloadBlock(777, 500, contentionProfile{name: "decode", totalAccounts: 1000, hotProb: 0})
+	jsonRaw, _ := json.Marshal(blk)
+	var gobBuf bytes.Buffer
+	_ = gob.NewEncoder(&gobBuf).Encode(blk)
+	gobRaw := gobBuf.Bytes()
+	binRaw := blk.MarshalBinary()
+
+	jsonUs, jsonB, jsonA := measureMemAndTime(20, func() {
+		var out core.Block
+		_ = json.Unmarshal(jsonRaw, &out)
+	})
+	gobUs, gobB, gobA := measureMemAndTime(50, func() {
+		var out core.Block
+		_ = gob.NewDecoder(bytes.NewReader(gobRaw)).Decode(&out)
+	})
+	binUs, binB, binA := measureMemAndTime(500, func() {
+		_, _ = core.UnmarshalBlock(binRaw)
+	})
+
+	decodePts := []DecodeBenchPoint{
+		{Codec: "JSON (Web/Tutorial)", WireBytes: len(jsonRaw), LatencyUs: jsonUs, AllocKB: jsonB / 1024.0, Allocs: jsonA},
+		{Codec: "Go Gob (Jeiwan Baseline)", WireBytes: len(gobRaw), LatencyUs: gobUs, AllocKB: gobB / 1024.0, Allocs: gobA},
+		{Codec: "Fixed-168B Binary (v3)", WireBytes: len(binRaw), LatencyUs: binUs, AllocKB: binB / 1024.0, Allocs: binA},
+	}
+
+	fmt.Println("### 4A: 500-Tx Block Deserialization (Zero-FSM Fixed Stride vs JSON & Go Gob)")
+	fmt.Println("| Codec | Wire Size (B) | Latency (us) | Heap Alloc (KB) | Allocs/Block | Speedup vs JSON |")
+	fmt.Println("|---|---:|---:|---:|---:|---:|")
+	for _, p := range decodePts {
+		fmt.Printf("| %s | %d | %.1f | %.1f | %d | %.1fx |\n",
+			p.Codec, p.WireBytes, p.LatencyUs, p.AllocKB, p.Allocs, jsonUs/p.LatencyUs)
+	}
+
+	// 4B: 10,000-Account World State Transition (10 dirty accounts/block): Full-Clone vs CoW Path-Copying
+	const totalAccts = 10_000
+	const dirtyCount = 10
+	rng := rand.New(rand.NewSource(2026))
+	addrs := make([]crypto.Address, totalAccts)
+	initMap := make(map[crypto.Address]state.AccountState, totalAccts)
+	for i := 0; i < totalAccts; i++ {
+		for j := 0; j < 20; j++ {
+			addrs[i][j] = byte(rng.Intn(256))
+		}
+		initMap[addrs[i]] = state.AccountState{Balance: uint64(i+1) * 100, Nonce: 1}
+	}
+	base10k := state.NewSMT().ApplyBatchCoW(initMap, runtime.NumCPU())
+	dirty10 := make(map[crypto.Address]state.AccountState, dirtyCount)
+	for i := 0; i < dirtyCount; i++ {
+		dirty10[addrs[i]] = state.AccountState{Balance: 999999 + uint64(i), Nonce: 2}
+	}
+
+	fullUs, fullB, fullA := measureMemAndTime(10, func() {
+		cp := base10k.CloneDeep()
+		_ = cp.ApplyBatch(dirty10)
+	})
+	cowUs, cowB, cowA := measureMemAndTime(50, func() {
+		_ = base10k.ApplyBatch(dirty10)
+	})
+
+	cow := CoWBenchMetrics{
+		Accounts:        totalAccts,
+		DirtyPerBlock:   dirtyCount,
+		FullCloneUs:     fullUs,
+		FullCloneKB:     fullB / 1024.0,
+		FullCloneAllocs: fullA,
+		CoWUs:           cowUs,
+		CoWKB:           cowB / 1024.0,
+		CoWAllocs:       cowA,
+	}
+	fmt.Println("\n### 4B: 10,000-Account World State Update (10 Dirty Accounts/Block: Full-Clone vs CoW SMT)")
+	fmt.Println("| SMT Strategy | Latency (us) | Heap Alloc (KB) | Allocs/Block | Speedup | Memory Saved |")
+	fmt.Println("|---|---:|---:|---:|---:|---:|")
+	fmt.Printf("| Full-Tree Deep Clone + Update | %.1f | %.1f | %d | 1.0x | — |\n", cow.FullCloneUs, cow.FullCloneKB, cow.FullCloneAllocs)
+	fmt.Printf("| Immutable CoW Path-Copying SMT | %.1f | %.1f | %d | %.1fx | %.1fx |\n",
+		cow.CoWUs, cow.CoWKB, cow.CoWAllocs, cow.FullCloneUs/cow.CoWUs, cow.FullCloneKB/cow.CoWKB)
+
+	// 4C: BIP-152 Compact Block Broadcast Bandwidth (500 transfers + 1 coinbase)
+	cbBytes := len(p2p.BuildCompactBlock(blk).MarshalBinary())
+	cmp := CompactBlockMetrics{
+		TxCount:        len(blk.Transactions) - 1,
+		FullBlockBytes: len(binRaw),
+		CompactBytes:   cbBytes,
+		SavedPct:       (1.0 - float64(cbBytes)/float64(len(binRaw))) * 100.0,
+	}
+	fmt.Println("\n### 4C: 500-Tx Block Broadcast Footprint (Full Binary Block vs BIP-152 Compact Block)")
+	fmt.Println("| Broadcast Mode | Wire Size (Bytes) | Reduction |")
+	fmt.Println("|---|---:|---|")
+	fmt.Printf("| Full Binary Block (116B Hdr + 501 x 168B Tx) | %d | 1.0x |\n", cmp.FullBlockBytes)
+	fmt.Printf("| BIP-152 Compact Block (116B Hdr + 168B CB + 500 x 6B SID) | %d | %.1fx smaller (%.2f%% bandwidth saved) |\n",
+		cmp.CompactBytes, float64(cmp.FullBlockBytes)/float64(cmp.CompactBytes), cmp.SavedPct)
+
+	return HardwareMetrics{Decode: decodePts, CoWSMT: cow, Compact: cmp}
 }
