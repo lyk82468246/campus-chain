@@ -36,7 +36,7 @@ try {
     $aliceWallet = Join-Path $WorkDir "alice.json"
     $bobWallet   = Join-Path $WorkDir "bob.json"
     Write-Output "`n[Step 1] Create AES-256-GCM encrypted wallet (Alice) & plaintext wallet (Bob)"
-    $aliceInfo = & $bin wallet --file $aliceWallet --passphrase "fdu-ic-arch" | ConvertFrom-Json
+    $aliceInfo = & $bin wallet --file $aliceWallet --passphrase "campus-ic-arch" | ConvertFrom-Json
     $bobInfo   = & $bin wallet --file $bobWallet | ConvertFrom-Json
     Write-Output ("Alice ({0}, encrypted={1})" -f $aliceInfo.address, $aliceInfo.encrypted)
     Write-Output ("Bob   ({0}, encrypted={1})" -f $bobInfo.address, $bobInfo.encrypted)
@@ -47,9 +47,9 @@ try {
     Start-Sleep -Milliseconds 400
 
     Write-Output "`n[Step 3] Submit transfer on Node 1 (fee=10), then replace via RBF (fee=50)"
-    $tx1 = & $bin send --rpc http://127.0.0.1:18101 --file $aliceWallet --passphrase "fdu-ic-arch" --to $bobInfo.address --amount 10000 --fee 10 --nonce 0
+    $tx1 = & $bin send --rpc http://127.0.0.1:18101 --file $aliceWallet --passphrase "campus-ic-arch" --to $bobInfo.address --amount 10000 --fee 10 --nonce 0
     Write-Output ("Initial Tx: " + $tx1)
-    $tx2Raw = & $bin send --rpc http://127.0.0.1:18101 --file $aliceWallet --passphrase "fdu-ic-arch" --to $bobInfo.address --amount 12000 --fee 50 --nonce 0
+    $tx2Raw = & $bin send --rpc http://127.0.0.1:18101 --file $aliceWallet --passphrase "campus-ic-arch" --to $bobInfo.address --amount 12000 --fee 50 --nonce 0
     Write-Output ("RBF Tx:     " + $tx2Raw)
     $tx2 = $tx2Raw | ConvertFrom-Json
     Start-Sleep -Milliseconds 400
