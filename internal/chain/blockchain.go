@@ -16,10 +16,13 @@ import (
 )
 
 var (
-	ErrBlockNotFound  = errors.New("block not found")
-	ErrTxNotFound     = errors.New("transaction not found")
-	ErrUnknownParent  = errors.New("unknown parent block")
+	ErrBlockNotFound   = errors.New("block not found")
+	ErrTxNotFound      = errors.New("transaction not found")
+	ErrUnknownParent   = errors.New("unknown parent block")
+	ErrFutureTimestamp = errors.New("block timestamp exceeds 2-minute future clock tolerance")
 )
+
+const MaxFutureBlockDrift uint32 = 120 // seconds; prevents LWMA difficulty manipulation via future timestamps
 
 type TxLocation struct {
 	BlockHash crypto.Hash `json:"block_hash"`
@@ -335,6 +338,9 @@ func (bc *Blockchain) addBlockInternal(blk core.Block, persist bool) (bool, exec
 	}
 	if hdr.Timestamp < parent.block.Header.Timestamp {
 		return false, exec.PipelineMetrics{}, errors.New("block timestamp regressed below parent")
+	}
+	if uint64(hdr.Timestamp) > uint64(time.Now().Unix())+uint64(MaxFutureBlockDrift) {
+		return false, exec.PipelineMetrics{}, ErrFutureTimestamp
 	}
 
 	parentHeaders := headersAlongBranch(parent)

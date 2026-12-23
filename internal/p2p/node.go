@@ -40,6 +40,8 @@ type partialCompact struct {
 	missing []uint32
 }
 
+const maxPendingCompact = 32
+
 // Node runs a native binary TCP P2P server (Headers-First + BlockLocator + Inv/GetData
 // + BIP-152 Compact Blocks + SPV Proof serving) alongside an optional HTTP JSON RPC endpoint.
 type Node struct {
@@ -417,6 +419,16 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 		if len(need) > 0 {
 			_ = pc.send(MsgGetData, EncodeInv(need))
 		}
+		// If the peer returned a full 256-header batch, schedule a follow-up GetHeaders
+		// request so nodes >256 blocks behind catch up completely in one sync cycle.
+		if len(headers) == 256 {
+			go func(peer *peerConn) {
+				time.Sleep(80 * time.Millisecond)
+				if !n.closed.Load() {
+					_ = peer.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+				}
+			}(pc)
+		}
 
 	case MsgGetMempool:
 		pending := n.bc.Pending()
@@ -471,6 +483,12 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 		if !consensus.CheckProofOfWork(bh, cb.Header.Bits) {
 			return
 		}
+		// Short-circuit if parent block is missing: trigger O(log N) BlockLocator sync
+		// immediately instead of wasting a GetBlockTxn round-trip on an orphan compact block.
+		if !n.bc.HasBlock(cb.Header.PrevHash) {
+			_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+			return
+		}
 		// Reconstruct full block locally from Mempool using 6-byte short txids.
 		memMap := make(map[ShortID]core.Transaction)
 		for _, tx := range n.bc.Pending() {
@@ -501,8 +519,11 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 			}
 			return
 		}
-		// Partial miss: cache reconstructed prefix and fetch ONLY missing indices.
+		// Partial miss: bound pending compact cache to prevent memory exhaustion on peer drop.
 		n.compactMu.Lock()
+		if len(n.compactPend) >= maxPendingCompact {
+			n.compactPend = make(map[crypto.Hash]*partialCompact)
+		}
 		n.compactPend[bh] = &partialCompact{header: cb.Header, txs: txs, missing: missing}
 		n.compactMu.Unlock()
 		n.CompactGapRequests.Add(1)

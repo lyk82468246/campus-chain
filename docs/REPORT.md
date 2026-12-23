@@ -206,38 +206,38 @@ flowchart LR
 
 ## 5. 附录：真实三独立进程 TCP 组网与 SPV 核验实录
 
-通过 `pwsh -File scripts/run-3nodes.ps1` 启动三个独立操作系统进程（`PID 23304 / 20516 / 29180`，独立端口 `:19101/:19102/:19103` 与独立存储目录），完整演示加密钱包创建、Midstate 挖矿、RBF 替换、握手自动发现全互联、紧致块广播同步、三节点收敛及独立 SPV 轻节点核验：
+通过 `pwsh -File scripts/run-3nodes.ps1` 启动三个独立操作系统进程（`PID 29500 / 22912 / 5476`，独立端口 `:19101/:19102/:19103` 与独立存储目录），完整演示加密钱包创建、Midstate 挖矿、RBF 替换、握手自动发现全互联、紧致块广播同步、三节点收敛及独立 SPV 轻节点核验：
 
 ```text
 === Launching 3 Independent OS Processes (Native TCP P2P + Isolated WAL Directories) ===
-PIDs: Node1=23304 (TCP :19101) | Node2=20516 (TCP :19102) | Node3=29180 (TCP :19103)
+PIDs: Node1=29500 (TCP :19101) | Node2=22912 (TCP :19102) | Node3=5476 (TCP :19103)
 
 [Step 1] Create AES-256-GCM encrypted wallet (Alice) & plaintext wallet (Bob)
-Alice (DKsNqPW6V3tbdFsH7bzz5PEm9CPSBPqFDS, encrypted=True)
-Bob   (DTYQjcR1Yu8Q4woGi6WetrBv2mkLttLXas, encrypted=False)
+Alice (DPqnSWU2WWJ8r9a3Br53vXTpB9TaCU3oHN, encrypted=True)
+Bob   (D7cShQDt9iMRQmCSQ5YiwkQ61drRtSyUJj, encrypted=False)
 
 [Step 2] Mine Block #1 on Node 1 (Midstate SPMD PoW)
-{"height":1,"hash":"0000ded7e649...","mine_hashes":1594,"mine_workers":8,"nonce":4555,"tx_count":1}
+{"height":1,"hash":"000afcf23292...","mine_hashes":18757,"mine_ms":1.068,"mine_workers":8,"nonce":2598,"tx_count":1}
 
 [Step 3] Submit transfer on Node 1 (fee=10), then replace via RBF (fee=50)
-Initial Tx: {"hash":"04e2111c4c4e...","rbf_replaced":false}
-RBF Tx:     {"hash":"031655062ce7...","rbf_replaced":true}
+Initial Tx: {"hash":"d4c1ae3816f4...","rbf_replaced":false}
+RBF Tx:     {"hash":"38b6c7b7e425...","rbf_replaced":true}
 
 [Step 4] Mine Block #2 on Node 2 (confirming RBF tx synced from Node 1)
-{"height":2,"hash":"000a8c15a716...","mine_hashes":1097,"mine_workers":8,"nonce":6775,"tx_count":2}
+{"height":2,"hash":"000c210c76e2...","mine_hashes":2610,"mine_ms":0.531,"mine_workers":8,"nonce":4488,"tx_count":2}
 
 [Step 5] Query independent Node 3 status & balances (3-node full mesh via handshake discovery)
-Node 1 Tip: height=2 hash=000a8c15a716 peers=127.0.0.1:19102,127.0.0.1:19103
-Node 2 Tip: height=2 hash=000a8c15a716 peers=127.0.0.1:19101,127.0.0.1:19103
-Node 3 Tip: height=2 hash=000a8c15a716 peers=127.0.0.1:19101,127.0.0.1:19102
-Alice on N3: {"address":"DKsNqPW6V3tbdFsH7bzz5PEm9CPSBPqFDS","balance":88000,"nonce":1}
-Bob   on N3: {"address":"DTYQjcR1Yu8Q4woGi6WetrBv2mkLttLXas","balance":12000,"nonce":0}
+Node 1 Tip: height=2 hash=000c210c76e2 peers=127.0.0.1:19102,127.0.0.1:19103
+Node 2 Tip: height=2 hash=000c210c76e2 peers=127.0.0.1:19101,127.0.0.1:19103
+Node 3 Tip: height=2 hash=000c210c76e2 peers=127.0.0.1:19101,127.0.0.1:19102
+Alice on N3: {"address":"DPqnSWU2WWJ8r9a3Br53vXTpB9TaCU3oHN","balance":88000,"nonce":1}
+Bob   on N3: {"address":"D7cShQDt9iMRQmCSQ5YiwkQ61drRtSyUJj","balance":12000,"nonce":0}
 
 [Step 6] Standalone SPV Light Client verifies Bob's balance & tx inclusion against Node 3 (TCP :19103)
 {
   "header_bytes": 232, "height": 2, "synced_headers": 2,
-  "verified_account": {"address":"DTYQjcR1Yu8Q4woGi6WetrBv2mkLttLXas","balance":12000,"nonce":0,"proof_bytes":66},
-  "verified_tx":      {"block_height":2,"confirmations":1,"hash":"031655062ce7...","proof_bytes":45}
+  "verified_account": {"address":"D7cShQDt9iMRQmCSQ5YiwkQ61drRtSyUJj","balance":12000,"nonce":0,"proof_bytes":66},
+  "verified_tx":      {"block_height":2,"confirmations":1,"hash":"38b6c7b7e425...","proof_bytes":45}
 }
 [PASS] 3-Independent-Process TCP P2P + RBF + SPV Verification Complete.
 ```

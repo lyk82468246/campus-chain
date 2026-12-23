@@ -132,20 +132,13 @@ func (s *Store) SaveMempool(txs []core.Transaction) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	size := 4
-	encoded := make([][]byte, len(txs))
-	for i, tx := range txs {
-		raw := tx.MarshalBinary()
-		encoded[i] = raw
-		size += 4 + len(raw)
-	}
-	payload := make([]byte, size)
+	// Contiguous fixed-stride encoding: [4B count][count * 168B fixed transactions] (0 per-tx allocs).
+	payload := make([]byte, 4+len(txs)*core.TxSize)
 	binary.LittleEndian.PutUint32(payload[0:4], uint32(len(txs)))
 	off := 4
-	for _, raw := range encoded {
-		binary.LittleEndian.PutUint32(payload[off:off+4], uint32(len(raw)))
-		copy(payload[off+4:], raw)
-		off += 4 + len(raw)
+	for i := range txs {
+		txs[i].EncodeInto(payload[off : off+core.TxSize])
+		off += core.TxSize
 	}
 
 	frame := make([]byte, recordHeaderSize+len(payload))
@@ -198,23 +191,18 @@ func (s *Store) LoadMempool() ([]core.Transaction, error) {
 		return nil, errors.New("mempool snapshot corrupted")
 	}
 	count := int(binary.LittleEndian.Uint32(payload[0:4]))
+	if len(payload) != 4+count*core.TxSize {
+		return nil, errors.New("mempool snapshot length mismatch")
+	}
+	txs := make([]core.Transaction, count)
 	off := 4
-	txs := make([]core.Transaction, 0, count)
 	for i := 0; i < count; i++ {
-		if off+4 > len(payload) {
-			return nil, errors.New("mempool snapshot length mismatch")
-		}
-		txLen := int(binary.LittleEndian.Uint32(payload[off : off+4]))
-		off += 4
-		if off+txLen > len(payload) {
-			return nil, errors.New("mempool transaction truncated")
-		}
-		tx, n, err := core.UnmarshalTransaction(payload[off : off+txLen])
-		if err != nil || n != txLen {
+		tx, _, err := core.UnmarshalTransaction(payload[off : off+core.TxSize])
+		if err != nil {
 			return nil, errors.New("mempool transaction decode error")
 		}
-		txs = append(txs, tx)
-		off += txLen
+		txs[i] = tx
+		off += core.TxSize
 	}
 	return txs, nil
 }

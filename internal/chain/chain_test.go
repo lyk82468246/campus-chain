@@ -2,6 +2,7 @@ package chain
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"campus-chain/internal/consensus"
@@ -196,5 +197,25 @@ func TestHeavierChainBeatsLighterForkWithLWMA(t *testing.T) {
 	}
 	if !adopted || bcNode.Height() != 3 || bcNode.TipHeader().Hash() != fastBlocks[2].Hash() {
 		t.Fatalf("expected reorg from height 4 (easy) to height 3 (heavier): height=%d adopted=%v", bcNode.Height(), adopted)
+	}
+}
+
+func TestRejectFutureTimestampBlock(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	bc, _ := New(Config{Params: params})
+	alice, _ := crypto.GenerateKeyPair()
+
+	// Fabricate a block 10 minutes into the future -> must be rejected to protect LWMA.
+	futureTS := uint32(1999999999)
+	blk, _, err := bc.BuildCandidateBlock(alice.Address(), futureTS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := consensus.MineMidstateSPMD(context.Background(), &blk.Header, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := bc.AddBlock(blk); !errors.Is(err, ErrFutureTimestamp) {
+		t.Fatalf("expected ErrFutureTimestamp, got %v", err)
 	}
 }
