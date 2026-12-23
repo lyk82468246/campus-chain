@@ -1,0 +1,699 @@
+package p2p
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"campus-chain/internal/chain"
+	"campus-chain/internal/consensus"
+	"campus-chain/internal/core"
+	"campus-chain/internal/crypto"
+	"campus-chain/internal/exec"
+)
+
+type peerConn struct {
+	addr    string
+	conn    net.Conn
+	writeMu sync.Mutex
+}
+
+func (p *peerConn) send(msgType byte, payload []byte) error {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	_ = p.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	return WriteFrame(p.conn, msgType, payload)
+}
+
+// Node runs a native binary TCP P2P server (Headers-First + BlockLocator + Inv/GetData + Proof serving)
+// alongside an optional lightweight local HTTP JSON RPC endpoint for CLI interaction.
+type Node struct {
+	bc          *chain.Blockchain
+	p2pLn       net.Listener
+	p2pAddr     string
+	rpcSrv      *http.Server
+	rpcLn       net.Listener
+	rpcAddr     string
+	peerMu      sync.RWMutex
+	peers       map[string]*peerConn
+	knownPeers  map[string]struct{}
+	closed      atomic.Bool
+	wg          sync.WaitGroup
+	stopCh      chan struct{}
+	mineWorkers int
+
+	// Optional malicious-node simulation toggle (0 = honest full node).
+	// When > 0, MsgStateProof adds this delta to reported account balances so
+	// an SPV LightClient can be tested/demonstrated catching forged state proofs.
+	tamperBalanceDelta atomic.Uint64
+}
+
+type NodeConfig struct {
+	P2PAddr     string // e.g. "127.0.0.1:19001" or "127.0.0.1:0"
+	RPCAddr     string // optional local HTTP RPC, e.g. "127.0.0.1:18001"
+	SeedPeers   []string
+	MineWorkers int
+}
+
+func NewNode(bc *chain.Blockchain, cfg NodeConfig) (*Node, error) {
+	if cfg.P2PAddr == "" {
+		cfg.P2PAddr = "127.0.0.1:0"
+	}
+	ln, err := net.Listen("tcp", cfg.P2PAddr)
+	if err != nil {
+		return nil, err
+	}
+	n := &Node{
+		bc:          bc,
+		p2pLn:       ln,
+		p2pAddr:     ln.Addr().String(),
+		peers:       make(map[string]*peerConn),
+		knownPeers:  make(map[string]struct{}),
+		stopCh:      make(chan struct{}),
+		mineWorkers: cfg.MineWorkers,
+	}
+
+	if cfg.RPCAddr != "" {
+		rpcLn, err := net.Listen("tcp", cfg.RPCAddr)
+		if err != nil {
+			_ = ln.Close()
+			return nil, err
+		}
+		n.rpcLn = rpcLn
+		n.rpcAddr = rpcLn.Addr().String()
+		n.rpcSrv = &http.Server{Handler: n.rpcHandler()}
+		n.wg.Add(1)
+		go func() {
+			defer n.wg.Done()
+			_ = n.rpcSrv.Serve(rpcLn)
+		}()
+	}
+
+	n.wg.Add(1)
+	go n.acceptLoop()
+
+	for _, seed := range cfg.SeedPeers {
+		seed = strings.TrimSpace(seed)
+		if seed != "" && seed != n.p2pAddr {
+			_ = n.Connect(seed)
+		}
+	}
+	return n, nil
+}
+
+func (n *Node) P2PAddr() string { return n.p2pAddr }
+func (n *Node) RPCAddr() string { return n.rpcAddr }
+func (n *Node) Chain() *chain.Blockchain { return n.bc }
+
+// SetTamperBalanceDelta simulates a malicious full node forging balances in state proof replies.
+func (n *Node) SetTamperBalanceDelta(delta uint64) {
+	n.tamperBalanceDelta.Store(delta)
+}
+
+func (n *Node) Peers() []string {
+	n.peerMu.RLock()
+	defer n.peerMu.RUnlock()
+	out := make([]string, 0, len(n.peers))
+	for addr := range n.peers {
+		out = append(out, addr)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (n *Node) Close() error {
+	if !n.closed.CompareAndSwap(false, true) {
+		return nil
+	}
+	close(n.stopCh)
+	_ = n.p2pLn.Close()
+	if n.rpcSrv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = n.rpcSrv.Shutdown(ctx)
+		cancel()
+	}
+	n.peerMu.Lock()
+	for _, p := range n.peers {
+		_ = p.conn.Close()
+	}
+	n.peers = make(map[string]*peerConn)
+	n.peerMu.Unlock()
+	n.wg.Wait()
+	return nil
+}
+
+func (n *Node) versionMsg() VersionMsg {
+	return VersionMsg{
+		Version:    core.ProtocolVersion,
+		Network:    core.NetworkMagic,
+		Genesis:    n.bc.GenesisHash(),
+		Height:     n.bc.Height(),
+		TotalWork:  n.bc.TipWork(),
+		ListenAddr: n.p2pAddr,
+		Peers:      n.Peers(),
+	}
+}
+
+func (n *Node) acceptLoop() {
+	defer n.wg.Done()
+	for {
+		conn, err := n.p2pLn.Accept()
+		if err != nil {
+			if n.closed.Load() {
+				return
+			}
+			continue
+		}
+		n.wg.Add(1)
+		go func(c net.Conn) {
+			defer n.wg.Done()
+			n.handleInbound(c)
+		}(conn)
+	}
+}
+
+func (n *Node) Connect(addr string) error {
+	if addr == "" || addr == n.p2pAddr {
+		return nil
+	}
+	n.peerMu.RLock()
+	_, already := n.peers[addr]
+	n.peerMu.RUnlock()
+	if already {
+		return nil
+	}
+
+	conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err != nil {
+		return err
+	}
+	pc := &peerConn{addr: addr, conn: conn}
+	if err := pc.send(MsgVersion, n.versionMsg().MarshalBinary()); err != nil {
+		_ = conn.Close()
+		return err
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	mType, payload, err := ReadFrame(conn)
+	if err != nil || mType != MsgVersion {
+		_ = conn.Close()
+		return errors.New("handshake failed: expected Version")
+	}
+	remoteVer, err := UnmarshalVersion(payload)
+	if err != nil || !n.compatible(remoteVer) {
+		_ = conn.Close()
+		return errors.New("incompatible peer protocol or genesis")
+	}
+	if err := pc.send(MsgVerAck, nil); err != nil {
+		_ = conn.Close()
+		return err
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+
+	if remoteVer.ListenAddr != "" {
+		pc.addr = remoteVer.ListenAddr
+	}
+	n.registerPeer(pc, remoteVer)
+	return nil
+}
+
+func (n *Node) handleInbound(conn net.Conn) {
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	mType, payload, err := ReadFrame(conn)
+	if err != nil || mType != MsgVersion {
+		_ = conn.Close()
+		return
+	}
+	remoteVer, err := UnmarshalVersion(payload)
+	if err != nil || !n.compatible(remoteVer) {
+		_ = conn.Close()
+		return
+	}
+	pc := &peerConn{addr: remoteVer.ListenAddr, conn: conn}
+	if pc.addr == "" {
+		pc.addr = conn.RemoteAddr().String()
+	}
+	if err := pc.send(MsgVersion, n.versionMsg().MarshalBinary()); err != nil {
+		_ = conn.Close()
+		return
+	}
+	mType, _, err = ReadFrame(conn)
+	if err != nil || mType != MsgVerAck {
+		_ = conn.Close()
+		return
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+
+	// Ephemeral SPV light clients advertise an empty ListenAddr; serve their read-only requests without registering as a full peer.
+	if remoteVer.ListenAddr == "" {
+		n.readLoop(pc, false)
+		return
+	}
+	n.registerPeer(pc, remoteVer)
+}
+
+func (n *Node) compatible(v VersionMsg) bool {
+	return v.Version == core.ProtocolVersion && v.Network == core.NetworkMagic && v.Genesis == n.bc.GenesisHash()
+}
+
+func (n *Node) registerPeer(pc *peerConn, remoteVer VersionMsg) {
+	n.peerMu.Lock()
+	if existing, ok := n.peers[pc.addr]; ok {
+		n.peerMu.Unlock()
+		_ = existing.conn.Close()
+		n.peerMu.Lock()
+	}
+	n.peers[pc.addr] = pc
+	n.knownPeers[pc.addr] = struct{}{}
+	n.peerMu.Unlock()
+
+	// Kick off Headers-First sync if peer has strictly more work or higher height, and pull mempool.
+	if remoteVer.TotalWork != nil && remoteVer.TotalWork.Cmp(n.bc.TipWork()) > 0 {
+		_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+	}
+	_ = pc.send(MsgGetMempool, nil)
+
+	// Opportunistically connect to peers advertised in handshake.
+	for _, p := range remoteVer.Peers {
+		if p != "" && p != n.p2pAddr {
+			go func(target string) { _ = n.Connect(target) }(p)
+		}
+	}
+
+	n.wg.Add(1)
+	go func() {
+		defer n.wg.Done()
+		n.readLoop(pc, true)
+	}()
+}
+
+func (n *Node) readLoop(pc *peerConn, registered bool) {
+	defer func() {
+		_ = pc.conn.Close()
+		if registered {
+			n.peerMu.Lock()
+			if cur, ok := n.peers[pc.addr]; ok && cur == pc {
+				delete(n.peers, pc.addr)
+			}
+			n.peerMu.Unlock()
+		}
+	}()
+	for {
+		mType, payload, err := ReadFrame(pc.conn)
+		if err != nil {
+			return
+		}
+		n.dispatch(pc, mType, payload)
+	}
+}
+
+func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
+	switch msgType {
+	case MsgInv:
+		items, err := DecodeInv(payload)
+		if err != nil {
+			return
+		}
+		var want []InvItem
+		for _, it := range items {
+			if it.Type == InvBlock && !n.bc.HasBlock(it.Hash) {
+				want = append(want, it)
+			} else if it.Type == InvTx {
+				if _, _, _, _, exists := n.bc.TxStatus(it.Hash); !exists {
+					want = append(want, it)
+				}
+			}
+		}
+		if len(want) > 0 {
+			_ = pc.send(MsgGetData, EncodeInv(want))
+		}
+
+	case MsgGetData:
+		items, err := DecodeInv(payload)
+		if err != nil {
+			return
+		}
+		for _, it := range items {
+			if it.Type == InvBlock {
+				if blk, ok := n.bc.BlockByHash(it.Hash); ok {
+					_ = pc.send(MsgBlock, blk.MarshalBinary())
+				}
+			} else if it.Type == InvTx {
+				if tx, ok := n.bc.PendingByHash(it.Hash); ok {
+					_ = pc.send(MsgTx, tx.MarshalBinary())
+				}
+			}
+		}
+
+	case MsgBlock:
+		blk, err := core.UnmarshalBlock(payload)
+		if err != nil {
+			return
+		}
+		adopted, _, err := n.bc.AddBlock(blk)
+		if errors.Is(err, chain.ErrUnknownParent) {
+			// Missing ancestor: trigger O(log N) BlockLocator Headers-First catch-up!
+			_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+			return
+		}
+		if err == nil && adopted {
+			n.broadcastInv([]InvItem{{Type: InvBlock, Hash: blk.Hash()}}, pc.addr)
+		}
+
+	case MsgTx:
+		tx, _, err := core.UnmarshalTransaction(payload)
+		if err != nil {
+			return
+		}
+		if _, _, _, _, exists := n.bc.TxStatus(tx.Hash()); exists {
+			return
+		}
+		if _, err := n.bc.SubmitTx(tx); err == nil {
+			n.broadcastInv([]InvItem{{Type: InvTx, Hash: tx.Hash()}}, pc.addr)
+		}
+
+	case MsgGetHeaders:
+		locator, err := DecodeHashes(payload)
+		if err != nil {
+			return
+		}
+		headers := n.bc.HeadersAfterLocator(locator, 256)
+		_ = pc.send(MsgHeaders, EncodeHeaders(headers))
+
+	case MsgHeaders:
+		headers, err := DecodeHeaders(payload)
+		if err != nil || len(headers) == 0 {
+			return
+		}
+		var need []InvItem
+		for _, h := range headers {
+			hash := h.Hash()
+			if !consensus.CheckProofOfWork(hash, h.Bits) {
+				return
+			}
+			if !n.bc.HasBlock(hash) {
+				need = append(need, InvItem{Type: InvBlock, Hash: hash})
+			}
+		}
+		if len(need) > 0 {
+			_ = pc.send(MsgGetData, EncodeInv(need))
+		}
+
+	case MsgGetMempool:
+		pending := n.bc.Pending()
+		if len(pending) == 0 {
+			return
+		}
+		items := make([]InvItem, 0, len(pending))
+		for _, tx := range pending {
+			items = append(items, InvItem{Type: InvTx, Hash: tx.Hash()})
+		}
+		_ = pc.send(MsgInv, EncodeInv(items))
+
+	case MsgGetTxProof:
+		if len(payload) != 32 {
+			return
+		}
+		var txHash crypto.Hash
+		copy(txHash[:], payload)
+		hdr, tx, proof, err := n.bc.ProveTx(txHash)
+		if err != nil {
+			_ = pc.send(MsgTxProof, TxProofResp{Found: false}.MarshalBinary())
+			return
+		}
+		_ = pc.send(MsgTxProof, TxProofResp{Found: true, Header: hdr, Tx: tx, Proof: proof}.MarshalBinary())
+
+	case MsgGetStateProof:
+		if len(payload) != 20 {
+			return
+		}
+		var addr crypto.Address
+		copy(addr[:], payload)
+		hdr, acc, proof := n.bc.ProveAccount(addr)
+		if delta := n.tamperBalanceDelta.Load(); delta > 0 {
+			acc.Balance += delta
+		}
+		_ = pc.send(MsgStateProof, StateProofResp{
+			Header:  hdr,
+			Address: addr,
+			Account: acc,
+			Proof:   proof,
+		}.MarshalBinary())
+	}
+}
+
+func (n *Node) broadcastInv(items []InvItem, excludeAddr string) {
+	if len(items) == 0 {
+		return
+	}
+	payload := EncodeInv(items)
+	n.peerMu.RLock()
+	targets := make([]*peerConn, 0, len(n.peers))
+	for addr, p := range n.peers {
+		if addr != excludeAddr {
+			targets = append(targets, p)
+		}
+	}
+	n.peerMu.RUnlock()
+	for _, p := range targets {
+		_ = p.send(MsgInv, payload)
+	}
+}
+
+// SubmitAndBroadcast adds a signed transaction locally and gossips its Inv to all peers.
+func (n *Node) SubmitAndBroadcast(tx core.Transaction) (bool, error) {
+	replaced, err := n.bc.SubmitTx(tx)
+	if err != nil {
+		return false, err
+	}
+	n.broadcastInv([]InvItem{{Type: InvTx, Hash: tx.Hash()}}, "")
+	return replaced, nil
+}
+
+// MineAndBroadcast mines a new block with Midstate SPMD PoW and gossips its Inv to all peers.
+func (n *Node) MineAndBroadcast(ctx context.Context, miner crypto.Address) (core.Block, consensus.MineStats, exec.PipelineMetrics, error) {
+	blk, mineStats, execMetrics, err := n.bc.MineBlock(ctx, miner, n.mineWorkers)
+	if err != nil {
+		return core.Block{}, mineStats, execMetrics, err
+	}
+	n.broadcastInv([]InvItem{{Type: InvBlock, Hash: blk.Hash()}}, "")
+	return blk, mineStats, execMetrics, nil
+}
+
+// SyncAllPeers triggers Headers-First sync and mempool sync across every connected peer.
+func (n *Node) SyncAllPeers() {
+	locator := EncodeHashes(n.bc.BlockLocator())
+	n.peerMu.RLock()
+	targets := make([]*peerConn, 0, len(n.peers))
+	for _, p := range n.peers {
+		targets = append(targets, p)
+	}
+	n.peerMu.RUnlock()
+	for _, p := range targets {
+		_ = p.send(MsgGetHeaders, locator)
+		_ = p.send(MsgGetMempool, nil)
+	}
+}
+
+// --- Thin Local HTTP JSON RPC (CLI control plane) ---
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (n *Node) rpcHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
+		tip := n.bc.TipHeader()
+		writeJSON(w, 200, map[string]any{
+			"version":     core.ProtocolVersion,
+			"network":     core.NetworkMagic,
+			"p2p_addr":    n.p2pAddr,
+			"rpc_addr":    n.rpcAddr,
+			"height":      tip.Height,
+			"tip":         tip.Hash(),
+			"state_root":  tip.StateRoot,
+			"bits":        tip.Bits,
+			"total_work":  n.bc.TipWork().String(),
+			"pending":     len(n.bc.Pending()),
+			"peers":       n.Peers(),
+		})
+	})
+	mux.HandleFunc("/peers", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var req struct {
+				Addr string `json:"addr"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+			if err := n.Connect(req.Addr); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+		}
+		writeJSON(w, 200, n.Peers())
+	})
+	mux.HandleFunc("/sync", func(w http.ResponseWriter, r *http.Request) {
+		n.SyncAllPeers()
+		writeJSON(w, 200, map[string]any{"peers": len(n.Peers()), "height": n.bc.Height()})
+	})
+	mux.HandleFunc("/blocks", func(w http.ResponseWriter, r *http.Request) {
+		from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit <= 0 || limit > 100 {
+			limit = 20
+		}
+		blocks := n.bc.MainChainBlocks(from, limit)
+		type blockSummary struct {
+			Height     uint32      `json:"height"`
+			Hash       crypto.Hash `json:"hash"`
+			PrevHash   crypto.Hash `json:"prev_hash"`
+			MerkleRoot crypto.Hash `json:"merkle_root"`
+			StateRoot  crypto.Hash `json:"state_root"`
+			Timestamp  uint32      `json:"timestamp"`
+			Bits       uint32      `json:"bits"`
+			Nonce      uint32      `json:"nonce"`
+			TxCount    int         `json:"tx_count"`
+		}
+		out := make([]blockSummary, 0, len(blocks))
+		for _, b := range blocks {
+			out = append(out, blockSummary{
+				Height:     b.Header.Height,
+				Hash:       b.Hash(),
+				PrevHash:   b.Header.PrevHash,
+				MerkleRoot: b.Header.MerkleRoot,
+				StateRoot:  b.Header.StateRoot,
+				Timestamp:  b.Header.Timestamp,
+				Bits:       b.Header.Bits,
+				Nonce:      b.Header.Nonce,
+				TxCount:    len(b.Transactions),
+			})
+		}
+		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("/pending", func(w http.ResponseWriter, r *http.Request) {
+		txs := n.bc.Pending()
+		out := make([]map[string]any, 0, len(txs))
+		for _, tx := range txs {
+			out = append(out, map[string]any{
+				"hash":  tx.Hash(),
+				"from":  tx.From,
+				"to":    tx.To,
+				"value": tx.Value,
+				"fee":   tx.Fee,
+				"nonce": tx.Nonce,
+			})
+		}
+		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("/accounts/", func(w http.ResponseWriter, r *http.Request) {
+		addrStr := strings.TrimPrefix(r.URL.Path, "/accounts/")
+		addr, err := crypto.ParseAddress(addrStr)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		acc := n.bc.Account(addr)
+		writeJSON(w, 200, map[string]any{
+			"address": addr,
+			"balance": acc.Balance,
+			"nonce":   acc.Nonce,
+		})
+	})
+	mux.HandleFunc("/tx", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST required"})
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		tx, _, err := core.UnmarshalTransaction(body)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		replaced, err := n.SubmitAndBroadcast(tx)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 201, map[string]any{"hash": tx.Hash(), "rbf_replaced": replaced})
+	})
+	mux.HandleFunc("/tx/", func(w http.ResponseWriter, r *http.Request) {
+		hashStr := strings.TrimPrefix(r.URL.Path, "/tx/")
+		h, err := crypto.HashFromHex(hashStr)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		status, loc, tx, confs, ok := n.bc.TxStatus(h)
+		if !ok {
+			writeJSON(w, 404, map[string]string{"error": "transaction not found"})
+			return
+		}
+		writeJSON(w, 200, map[string]any{
+			"hash":          h,
+			"status":        status,
+			"block_hash":    loc.BlockHash,
+			"height":        loc.Height,
+			"confirmations": confs,
+			"from":          tx.From,
+			"to":            tx.To,
+			"value":         tx.Value,
+			"fee":           tx.Fee,
+			"nonce":         tx.Nonce,
+		})
+	})
+	mux.HandleFunc("/mine", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST required"})
+			return
+		}
+		var req struct {
+			Miner string `json:"miner"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		miner, err := crypto.ParseAddress(req.Miner)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		blk, mineStats, execMetrics, err := n.MineAndBroadcast(r.Context(), miner)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 201, map[string]any{
+			"height":       blk.Header.Height,
+			"hash":         blk.Hash(),
+			"merkle_root":  blk.Header.MerkleRoot,
+			"state_root":   blk.Header.StateRoot,
+			"bits":         blk.Header.Bits,
+			"nonce":        blk.Header.Nonce,
+			"tx_count":     len(blk.Transactions),
+			"mine_hashes":  mineStats.Hashes,
+			"mine_workers": mineStats.Workers,
+			"mine_ms":      float64(mineStats.Elapsed.Microseconds()) / 1000.0,
+			"raw_aborts":   execMetrics.RAWAborts,
+		})
+	})
+	return mux
+}
