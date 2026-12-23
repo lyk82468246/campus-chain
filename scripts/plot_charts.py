@@ -12,6 +12,7 @@ plt.rcParams.update({
     "font.sans-serif": ["SimSun", "Times New Roman", "DejaVu Sans"],
     "axes.unicode_minus": False,
     "svg.fonttype": "path",
+    "pdf.fonttype": 42,
     "figure.dpi": 300,
     "savefig.dpi": 300,
     "axes.linewidth": 0.75,
@@ -90,6 +91,7 @@ def plot_pow(data, out_dir, png_dir=None):
 
     fig.tight_layout(w_pad=2.0)
     fig.savefig(os.path.join(out_dir, "fig1_pow_ablation.svg"), format="svg", bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig1_pow_ablation.pdf"), format="pdf", bbox_inches="tight")
     if png_dir:
         fig.savefig(os.path.join(png_dir, "fig1_pow_ablation.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -136,6 +138,7 @@ def plot_amdahl(data, out_dir, png_dir=None):
 
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "fig2_amdahl_pipeline.svg"), format="svg", bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig2_amdahl_pipeline.pdf"), format="pdf", bbox_inches="tight")
     if png_dir:
         fig.savefig(os.path.join(png_dir, "fig2_amdahl_pipeline.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -199,6 +202,7 @@ def plot_three_way(data, out_dir, png_dir=None):
 
     fig.tight_layout(w_pad=2.0)
     fig.savefig(os.path.join(out_dir, "fig3_three_way_exec.svg"), format="svg", bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig3_three_way_exec.pdf"), format="pdf", bbox_inches="tight")
     if png_dir:
         fig.savefig(os.path.join(png_dir, "fig3_three_way_exec.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -239,6 +243,7 @@ def plot_spv(data, out_dir, png_dir=None):
 
     fig.tight_layout(w_pad=2.0)
     fig.savefig(os.path.join(out_dir, "fig4_spv_footprint.svg"), format="svg", bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig4_spv_footprint.pdf"), format="pdf", bbox_inches="tight")
     if png_dir:
         fig.savefig(os.path.join(png_dir, "fig4_spv_footprint.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -297,6 +302,7 @@ def plot_hardware(data, out_dir, png_dir=None):
 
     fig.tight_layout(w_pad=1.8)
     fig.savefig(os.path.join(out_dir, "fig5_hardware_friendly.svg"), format="svg", bbox_inches="tight")
+    fig.savefig(os.path.join(out_dir, "fig5_hardware_friendly.pdf"), format="pdf", bbox_inches="tight")
     if png_dir:
         fig.savefig(os.path.join(png_dir, "fig5_hardware_friendly.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)

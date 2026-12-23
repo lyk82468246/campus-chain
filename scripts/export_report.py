@@ -52,6 +52,7 @@ def generate_arch_svg(png_dir=None):
     plt.rcParams["font.sans-serif"] = ["SimSun", "Times New Roman", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
     plt.rcParams["svg.fonttype"] = "path"
+    plt.rcParams["pdf.fonttype"] = 42
 
     fig, ax = plt.subplots(figsize=(10.2, 3.55), dpi=300)
     ax.set_xlim(0, 100)
@@ -110,6 +111,7 @@ def generate_arch_svg(png_dir=None):
 
     fig.tight_layout(pad=0.15)
     fig.savefig(ARCH_SVG, format="svg", bbox_inches="tight")
+    fig.savefig(os.path.join(FIG_DIR, "fig0_architecture.pdf"), format="pdf", bbox_inches="tight")
     if png_dir:
         fig.savefig(os.path.join(png_dir, "fig0_architecture.png"), format="png", dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -636,6 +638,31 @@ def export_docx(blocks, png_dir):
     print(f"Exported Academic Vector-SVG DOCX: {DOCX_PATH} ({os.path.getsize(DOCX_PATH):,} bytes)")
 
 
+def compile_latex_pdf():
+    """Compile docs/REPORT.tex with xelatex (2 passes for cross-references) into docs/REPORT.pdf."""
+    tex_path = os.path.join(DOCS_DIR, "REPORT.tex")
+    if not os.path.exists(tex_path) or shutil.which("xelatex") is None:
+        return False
+    for pass_num in (1, 2):
+        res = subprocess.run(
+            ["xelatex", "-interaction=nonstopmode", "-halt-on-error", "REPORT.tex"],
+            cwd=DOCS_DIR,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=90,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"xelatex pass {pass_num} failed:\n{res.stdout[-1200:]}")
+    for ext in (".aux", ".log", ".out", ".toc"):
+        aux = os.path.join(DOCS_DIR, "REPORT" + ext)
+        if os.path.exists(aux):
+            os.remove(aux)
+    print(f"Compiled LaTeX Vector PDF: {PDF_PATH} ({os.path.getsize(PDF_PATH):,} bytes)")
+    return True
+
+
 def main():
     tmp_png_dir = tempfile.mkdtemp(prefix="campus_chain_docx_png_")
     try:
@@ -647,7 +674,8 @@ def main():
         with open(MD_PATH, "r", encoding="utf-8") as f:
             md_text = f.read()
         blocks = parse_blocks(md_text)
-        export_pdf(blocks)
+        if not compile_latex_pdf():
+            export_pdf(blocks)
         export_docx(blocks, tmp_png_dir)
     finally:
         shutil.rmtree(tmp_png_dir, ignore_errors=True)

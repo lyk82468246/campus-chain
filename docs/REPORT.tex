@@ -1,0 +1,439 @@
+\documentclass[10.5pt,a4paper,UTF8]{ctexart}
+
+\usepackage[a4paper,top=2.4cm,bottom=2.4cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\setmainfont{Times New Roman}
+\setmonofont[Scale=0.86]{Consolas}
+\linespread{1.32}
+
+\ctexset{
+  section = {
+    format = \Large\heiti\raggedright,
+    beforeskip = 14pt plus 3pt minus 2pt,
+    afterskip = 6pt plus 2pt
+  },
+  subsection = {
+    format = \large\heiti\raggedright,
+    beforeskip = 10pt plus 2pt minus 2pt,
+    afterskip = 4pt plus 1pt
+  }
+}
+
+\captionsetup{font=small,labelfont=bf,labelsep=quad}
+\captionsetup[table]{position=top,skip=5pt}
+\captionsetup[figure]{position=bottom,skip=5pt}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  frame=tb,
+  rulecolor=\color{black},
+  framerule=0.6pt,
+  breaklines=true,
+  columns=flexible,
+  aboveskip=8pt,
+  belowskip=8pt
+}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+\thispagestyle{plain}
+
+\begin{center}
+  {\LARGE\heiti 面向硬件友好与并行验证的轻量级区块链设计与实现\par}
+  \vspace{10pt}
+  {\normalsize 姓名：\underline{\hspace{2.8cm}}\qquad 学号：\underline{\hspace{3.2cm}}\par}
+\end{center}
+
+\vspace{6pt}
+\begin{quote}
+\small\kaishu
+\noindent{\heiti 摘\quad 要}：针对现有教学级区块链普遍采用变长文本序列化、固定难度串行挖矿、单线程状态验证以及全量状态拷贝等效率与安全隐患，本文基于 Go 语言标准库（零第三方依赖）设计并实现了一套硬件友好、支持多核并行验证与轻节点自证的轻量级区块链系统 Campus-Chain。协议层设计了严格定长的 116 字节区块头与 168 字节零堆指针交易格式，前者恰好容纳于两个 SHA-256 压缩分组内以支持 Chunk~0 Midstate 预计算与多核 SPMD 挖矿，后者采用规范低-$S$ 64 字节 ECDSA 签名以消除 TLV 解析状态机并防御签名延展性攻击。执行层构建了包含并行验签、静态依赖图调度（Static DAG）与动态多版本投机执行（Block-STM）以及 8 路前缀并行不可变路径复制稀疏默克尔树（CoW SMT）的四级验证流水线，并基于乱序处理器的精确异常提交语义论证了其防双花安全性。网络层采用原生 TCP 二进制帧协议，集成 Headers-First 同步、BIP-152 紧致块广播与独立 SPV 轻节点。在 4 核 8 线程平台上的定量消融实验表明，本文设计在区块头哈希吞吐、500 交易块解码、多核整块验证、万级账户状态更新以及区块与轻节点同步带宽上分别取得了 $59.7\times$、$84.6\times$、$4.3\times$、$7.6\times$（内存分配缩减 $153.8\times$）和 $96.1\%\text{--}98.7\%$ 的显著收益。
+
+\vspace{4pt}
+\noindent{\heiti 关键词}：区块链；硬件友好协议；SHA-256 Midstate；并行事务执行；稀疏默克尔树；SPV 轻节点
+\end{quote}
+\vspace{4pt}
+
+\section{引言与系统架构}
+
+\subsection{问题背景}
+
+区块链系统的本质是在不可信的分布式节点之间，通过密码学承诺、工作量证明（PoW）与确定性状态机复制来维护一致的全局账本。然而，常见的教学实验链实现多停留在 JSON 或 Go Gob 变长编码、静态前导零难度、单线程逐笔执行以及基于 HTTP 轮询的全量拉链阶段。这类简化实现虽然能够演示链式数据结构的基本概念，但在底层系统特征上存在若干显著不足：
+\begin{enumerate}
+  \item 在线协议与密码计算层面，每次尝试 Nonce 都重复对变长文本结构进行反射序列化并从头计算多轮哈希，导致严重的堆内存分配与算力浪费；同时变长 ASN.1 DER 签名既增加了硬件与软件的拆包复杂度，也未消除 ECDSA 签名延展性隐患。
+  \item 在区块验证与状态存储层面，单线程顺序执行无法利用现代多核处理器，且每次验证新块时对全局状态做整表或整树深拷贝，在账户规模增长后会迅速触发内存墙与缓存抖动。
+  \item 在网络传输与客户端信任层面，全量推送区块体造成严重的重复交易带宽浪费，且缺乏区块头状态根与密码学证明机制，轻量客户端无法在不信任全节点的前提下核验余额与交易。
+\end{enumerate}
+
+围绕上述问题，本文在完整覆盖区块链课程各项基础要求（独立区块头、链式账本、普通交易与 coinbase、交易池、哈希与 Merkle 根、公私钥签名、PoW 共识、分节点文件持久化、多节点通信及命令行交互）的前提下，借鉴数字集成电路与计算机体系结构中的定长报文对齐、硬件流水线、超标量乱序执行与写时复制（Copy-on-Write）等思想，对协议、执行、状态与网络四层进行了协同重构。
+
+\subsection{总体架构与模块划分}
+
+系统全部采用 Go 1.22+ 标准库实现，不引入任何外部依赖包。整体架构如图~\ref{fig:arch} 所示，全节点对外通过原生 TCP 二进制端口参与点对点组网并向轻节点提供密码学证明，对内提供轻量级本地 HTTP RPC 供命令行客户端操作。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig0_architecture.pdf}
+  \caption{系统总体分层架构与 SPV 核验交互图}
+  \label{fig:arch}
+\end{figure}
+
+表~\ref{tab:modules} 给出了系统各内部包的职责划分。所有核心协议逻辑与网络、存储及命令行入口解耦，单个包职责边界清晰，便于独立开展单元测试与微基准消融。
+
+\begin{table}[htbp]
+  \centering
+  \caption{系统代码包结构与职责划分}
+  \label{tab:modules}
+  \small
+  \begin{tabularx}{\linewidth}{@{}lY@{}}
+    \toprule
+    \heiti 代码包路径 & \heiti 核心职责与关键数据结构 \\
+    \midrule
+    \code{internal/crypto} & ECDSA P-256 密钥对、规范低-$S$ 64 字节签名、Base58Check 校验地址、AES-256-GCM 钱包加密、域分离哈希与 SHA-256 Midstate 引擎 \\
+    \code{internal/core} & 116 字节定长 \code{BlockHeader}、168 字节零堆指针 \code{Transaction}、抗尾复制篡改域分离 Merkle 树与包含证明编码 \\
+    \code{internal/state} & 256 层不可变路径复制（CoW）稀疏默克尔树、8 路前缀并行状态提交、位图压缩存在与不存在性 \code{StateProof} \\
+    \code{internal/exec} & 四级区块验证流水线：多核无状态验签、顺序基线、静态 DAG 拓扑调度器与动态 MVCC Block-STM 执行引擎 \\
+    \code{internal/consensus} & Bitcoin 风格 256-bit \code{nBits} 目标编解码、LWMA-1 滑动窗口动态难度、累计工作量计算与 64B 对齐多核 SPMD 挖矿 \\
+    \code{internal/storage} & 节点独立目录持久化：CRC32 校验二进制区块追加日志（支持崩溃尾部截断恢复）与定长原子交易池快照 \\
+    \code{internal/chain} & 区块 DAG 索引、最重链分叉重组（Reorg）与孤块回池、指数步长 \code{BlockLocator}、费率优先与 RBF 交易池 \\
+    \code{internal/p2p} & 原生 TCP 长度前缀帧协议、Headers-First 同步、BIP-152 紧致块广播、本地控制 RPC 及独立 SPV 轻节点 \\
+    \code{cmd/chain}, \code{demo} & 命令行接口（\code{node}/\code{wallet}/\code{send}/\code{mine}/\code{light}/\code{demo}/\code{bench}）、端到端多节点验证与消融实验套件 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{硬件友好协议与共识机制设计}
+
+\subsection{定长规范二进制线协议}
+
+从数字硬件解析器与现代 CPU 缓存局部性的角度看，变长文本或 TLV（Type-Length-Value）编码要求接收端以串行有限状态机逐字节解析边界，并触发大量离散堆分配。本文对区块头与交易均采用固定宽度、小端序、固定字节偏移的规范二进制格式。
+
+对于区块头，SHA-256 压缩函数以 64 字节（512~bit）为固定输入分组，末尾 Merkle--Damg\aa rd 填充至少需要 9 字节（1 字节 \code{0x80} 标志位与 8 字节大端比特长度）。若区块头长度不超过 119 字节，则整个区块头恰好装入 2 个 SHA-256 压缩分组；一旦达到 120 字节，硬件流水线或软件循环都必须额外执行一整轮第 3 分组压缩。如表~\ref{tab:header} 所示，本文设计的 \code{BlockHeader} 严格占用 116 字节，在同时承诺前块哈希 \code{PrevHash}、交易树根 \code{MerkleRoot} 与世界状态根 \code{StateRoot} 的条件下，仍完整落在双分组边界之内，且所有不随 Nonce 变化的头部字段覆盖字节 \code{0..63}（Chunk~0），动态迭代的 \code{Nonce} 位于 Chunk~1 末尾（字节 \code{112..115}）。
+
+\begin{table}[htbp]
+  \centering
+  \caption{116 字节定长区块头（\code{BlockHeader}）字节布局}
+  \label{tab:header}
+  \small
+  \begin{tabularx}{\linewidth}{@{}rrllY@{}}
+    \toprule
+    \heiti 字节偏移 & \heiti 长度 (B) & \heiti 字段名 & \heiti 数据类型 & \heiti SHA-256 分组归属与硬件特性 \\
+    \midrule
+    \code{0..1}     & 2  & \code{Version}            & \code{uint16}   & Chunk~0（静态前缀，挖矿前压缩一次固化为 Midstate） \\
+    \code{2..3}     & 2  & \code{Network}            & \code{uint16}   & Chunk~0（网络魔数 \code{0xFD03}，防止跨链重放） \\
+    \code{4..7}     & 4  & \code{Height}             & \code{uint32}   & Chunk~0（区块高度） \\
+    \code{8..39}    & 32 & \code{PrevHash}           & \code{[32]byte} & Chunk~0（父区块头双 SHA-256 摘要） \\
+    \code{40..63}   & 24 & \code{MerkleRoot[0:24]}   & \code{[24]byte} & Chunk~0（前 24 字节，恰好填满 64B 分组边界） \\
+    \code{64..71}   & 8  & \code{MerkleRoot[24:32]}  & \code{[8]byte}  & Chunk~1（后 8 字节，进入动态尾块） \\
+    \code{72..103}  & 32 & \code{StateRoot}          & \code{[32]byte} & Chunk~1（256 层 SMT 世界状态承诺根） \\
+    \code{104..107} & 4  & \code{Timestamp}          & \code{uint32}   & Chunk~1（Unix 秒级时间戳） \\
+    \code{108..111} & 4  & \code{Bits}               & \code{uint32}   & Chunk~1（256-bit 紧致难度目标编码） \\
+    \code{112..115} & 4  & \code{Nonce}              & \code{uint32}   & Chunk~1（32-bit 穷举计数，连同 12B 填充恰好 64B） \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+对于交易结构，本文放弃了变长 ASN.1 DER 编码的 ECDSA 签名（70--72 字节），改为定长 64 字节的 $(r_{[32]} \,\|\, s_{[32]})$ 表示，使整笔 \code{Transaction} 结构体严格定长为 168 字节（8 字节对齐，不含任何堆指针与长度前缀）。这一设计带来了两方面直接收益：其一，区块内第 $i$ 笔交易的字节偏移恒为 $\mathrm{offset}(i) = 120 + 168i$，无需解析状态机即可 $O(1)$ 随机索引，反序列化 500 笔交易大块仅需 1 次连续切片分配；其二，签名生成与验证阶段强制执行 BIP-62 / EIP-2 规范低-$S$ 约束（$1 \le s \le N/2$），从密码学原语上消除了 ECDSA 签名延展性漏洞。
+
+\subsection{SHA-256 Midstate 预计算与多核 SPMD 挖矿}
+
+基于 116 字节双分组对齐结构，PoW 引擎在搜索前仅对 Chunk~0 执行一次 SHA-256 压缩，并通过 Go 标准库 \code{crypto/sha256} 原生实现的 \code{encoding.BinaryMarshaler} 接口导出 256-bit 中间寄存器状态（Midstate）。在随后的 Nonce 穷举内层循环中，各工作线程复用本地栈上的 52 字节尾块模板与预计算 Midstate，仅需完成 Chunk~1 压缩与第二轮 32 字节摘要压缩，将每次双 SHA-256 的压缩轮数由 3 轮降至 2 轮（理论单核加速比为 $3/2 = 1.50\times$），且单次哈希全程零堆分配。
+
+在多核并行层面，挖矿引擎采用单程序多数据（SPMD）步长交错划分策略，第 $w$ 号工作线程独立搜索 $\mathrm{nonce} = w + k \cdot W$，并将 \code{nBits} 目标预先展开为 32 字节大端阈值数组，以 4 次 64-bit 无符号整数比较替代 \code{big.Int} 堆分配。同时，各线程的本地哈希计数结构体按 64 字节 CPU 缓存行对齐填充（\code{paddedCounter}），避免多核并发累加导致的 L1 缓存行伪共享（False Sharing），并将原子退出标志检查按每 1024 次迭代摊销一次。
+
+\subsection{LWMA 动态难度与累计工作量分叉选择}
+
+为摆脱固定前导零难度的局限，系统采用 Bitcoin 标准的 256-bit 紧致目标 \code{nBits} 与 Zawy 提出的 LWMA-1（Linearly Weighted Moving Average）滑动窗口动态调难算法。LWMA-1 对最近 $N=10$ 个区块间隔赋予线性递增权重，能够对算力突变做出快速平滑响应，并将单步调整幅度限制在 $[0.5\times, 2.0\times]$ 以防振荡。为抵御恶意矿工通过伪造远期未来时间戳拉低难度的攻击，节点在接收区块时强制校验时间戳不得超过本机时钟 120 秒。
+
+分叉选择采用严格的累计工作量最重链规则（Heaviest Chain Rule）：每个有效区块 $b$ 贡献的期望哈希工作量定义为
+\begin{equation}
+  \mathrm{Work}(b) = \left\lfloor \frac{2^{256}}{\mathrm{target}(b) + 1} \right\rfloor.
+\end{equation}
+节点始终追随累计总工作量 $\sum_{b \in \mathcal{C}} \mathrm{Work}(b)$ 严格更大的合法分支，而非单纯比较区块高度。当发生分叉重组（Reorg）时，系统自动回溯至最近公共祖先（LCA），重建主链与交易索引，并将旧分支上被孤立的普通转账重新放回交易池等待后续打包。
+
+\section{并行区块验证流水线与安全性分析}
+
+\subsection{四级验证流水线与三方执行引擎}
+
+单线程顺序验证等价于单发射顺序处理器，无法发挥多核 CPU 的并发潜力。本文将区块验证分解为四级流水线：（1）Stage~1 多核无状态结构检查与 ECDSA 验签；（2）Stage~2 交易状态转换执行；（3）Stage~3 增量 SMT 状态根计算；（4）Stage~4 CRC32 校验二进制日志落盘。其中，Stage~1 的椭圆曲线验签不存在跨交易数据依赖，直接通过原子游标扇出至所有 CPU 核心并行执行。
+
+针对存在跨交易账户读写依赖的 Stage~2，本文同时实现了两种典型的体系结构并行调度范式，并与单线程顺序基线构成三方对照：
+\begin{enumerate}
+  \item \textbf{静态依赖图调度器（Static DAG，类似 CPU 静态乱序调度 / Solana Sealevel）}：利用转账交易的读写集 $\{\mathrm{From}, \mathrm{To}\}$ 先验可知的特性，在 $O(N)$ 时间内扫描区块交易列表，按拓扑深度公式
+  \begin{equation}
+    \mathrm{wave}[i] = 1 + \max\!\big(\mathrm{lastWave}[\mathrm{From}_i],\, \mathrm{lastWave}[\mathrm{To}_i]\big)
+  \end{equation}
+  将区块划分为 $D$ 个冲突无关波次。同一波次内的所有交易访问严格互不相交的账户，因此在预分配账户切片上可实现无锁并行执行，不存在任何投机回滚或锁竞争开销，其理论平均指令级并行度由关键路径深度 $D$ 决定（$\mathrm{ILP}_{\mathrm{avg}} = N / D$）。
+  \item \textbf{动态投机执行引擎（Dynamic Block-STM，类似 Tomasulo 超标量乱序处理器 / Aptos Block-STM）}：面向读写集无法预先静态声明的通用场景，引入 64 路分片多版本并发控制存储（MVCC）。类似硬件中的物理寄存器重命名，MVCC 为每笔交易维护带版本号 $(\mathrm{txIdx}, \mathrm{incarnation})$ 的独立写入记录，读取时严格返回小于当前下标的最新版本，从而天然消除写后读（WAR）与写后写（WAW）两类假数据冒险。多个工作线程乐观乱序执行交易并记录读集（ReadSet），随后协作调度器按区块逻辑顺序对读集版本号进行校验；若检测到前序交易更新引发的读后写（RAW）真数据冒险，则立即撤销该交易的脏写、递增版本号并重新调度执行，直至全块收敛。
+\end{enumerate}
+
+\subsection{不可变路径复制稀疏默克尔树（CoW SMT）}
+
+早期原型在验证新块前对整棵状态树执行全量深拷贝（Full Clone），当活跃账户达到万级且单块仅修改少量账户时，整树克隆与账户映射拷贝会造成严重的指针追踪与缓存失效。此外，在低冲突大块场景下，Stage~1 与 Stage~2 并行化后，串行逐账户更新 SMT 成为占总耗时超过 $75\%$ 的 Amdahl 串行瓶颈。
+
+为此，本文对 256 层稀疏默克尔树实施了双重优化。第一，将树节点改造为严格不可变结构并将账户余额与 Nonce 直接内联于快捷叶子节点，移除外部账户映射表；更新 $k$ 个账户时采用路径复制（Copy-on-Write）仅沿更新路径分配 $O(k \log K)$ 个新节点，其余未修改子树与历史区块状态零拷贝共享，既消除了全树克隆开销，又保证了多分支 DAG 历史状态读取的天然线程安全。第二，利用 $\mathrm{SHA256}(\mathrm{address})$ 键哈希的均匀分布特性，在批量提交阶段按高 3~bit 将 256 层树划分为 8 棵互不相交的深度-3 子树并行无锁更新，最后自底向上规约顶层 7 个内部节点，在保证状态根逐字节等价的同时有效消除了 Stage~3 的串行瓶颈。
+
+\subsection{乱序并行执行的防双花安全性论证}
+
+并发与乱序执行容易引发一个核心担忧：线程调度顺序的不确定性是否会导致双花攻击（Double-Spend）或不同节点算出不一致的状态根？本文从微体系结构与区块链共识两个层面保证其严格安全：
+\begin{enumerate}
+  \item \textbf{精确异常与按序提交语义（Execute Out-of-Order, Commit In-Order）}：在超标量乱序 CPU 中，指令虽然可以乱序发射与投机执行，但对架构状态的可见更新必须经过重排序缓冲区（ROB）按程序顺序提交，违背真数据依赖的投机结果将被冲刷重算。在区块链中，区块内交易列表 $[\mathrm{Tx}_0, \mathrm{Tx}_1, \dots, \mathrm{Tx}_N]$ 由区块头 \code{MerkleRoot} 密码学固定，即为不可篡改的唯一程序顺序。对于静态 DAG，若两笔交易企图竞争花费同一账户的余额，其读写边必然强制 $\mathrm{wave}[\mathrm{Tx}_1] > \mathrm{wave}[\mathrm{Tx}_0]$，物理上不存在并发执行窗口；对于动态 Block-STM，即使线程抢跑投机执行了后序双花交易 $\mathrm{Tx}_1$，顺序校验阶段必然在 ReadSet 中检测到前序 $\mathrm{Tx}_0$ 对同一账户版本号的修改，触发 RAW 冒险中止、清除脏写并强制重算，重算时 $\mathrm{Tx}_1$ 将因 Nonce 不匹配或余额不足而必然失败，导致整个非法区块在提交前被拒收。
+  \item \textbf{状态根共识兜底与对抗测试验证}：区块头中的 \code{StateRoot} 直接参与 PoW 哈希计算，任何节点的执行结果若与严格顺序语义存在哪怕 1~bit 偏差，其区块都将被全网拒绝。本文编写了专门的对抗性单元测试 \code{TestOutOfOrderEnginesRejectAllDoubleSpends}（覆盖同 Nonce 双花、连续 Nonce 透支双花与因果倒置三种攻击场景）以及 50 轮随机高争用等价性模糊测试 \code{TestParallelEnginesEquivalenceFuzz}，验证顺序、静态 DAG 与 Block-STM 三种引擎在 1/2/4/8 线程下对双花攻击 100\% 拒绝且合法区块状态根 100\% 逐字节一致。
+\end{enumerate}
+
+\section{网络传输与无信任轻节点验证}
+
+\subsection{原生 TCP 帧协议、交易池与 BIP-152 紧致块广播}
+
+系统摒弃 HTTP 轮询，在节点间采用原生 TCP 长连接与 \code{[4B 长度][1B 消息类型][载荷]} 二进制帧协议。节点连接时交换包含协议版本、网络魔数、创世块哈希、累计工作量与已知邻居列表的 \code{MsgVersion} 消息，自动完成兼容性校验与邻居发现；同步阶段采用 Headers-First 机制，通过指数步长 \code{BlockLocator}（按 $-1,-2,-4,-8,\dots$ 回溯至创世块）在 $O(\log N)$ 内精确定位分叉点，对落后超过 256 块的节点自动循环续拉区块头并仅通过 \code{MsgGetData} 下载缺失区块体。
+
+交易池（Mempool）维护基于 \code{fee/byte} 费率优先级的候选交易集合，支持单账户连续 Nonce 依赖排序与 Replace-By-Fee（RBF）机制（允许用户以严格更高的手续费替换同 Nonce 未确认交易），并随新节点握手通过 \code{MsgGetMempool} 自动补全晚加入节点错过的待确认交易。为降低大块广播时的重复网络 I/O，系统实现了 BIP-152 风格的紧致块协议（\code{MsgCompactBlock}）：出块节点仅广播 116B 区块头、168B Coinbase 交易及每笔转账的 6 字节加盐短标识（ShortTxID）；接收节点优先利用本地 Mempool 零重传重构完整区块，仅当存在缺失交易时发送 \code{MsgGetBlockTxn} 精准补拉缺失下标，并对缺失父块的紧致块直接短路触发 \code{BlockLocator} 同步以防缓存膨胀。
+
+\subsection{域分离 Merkle 树与 SPV 轻节点}
+
+区块交易树采用 RFC~6962 风格的域分离哈希（叶子节点附加前缀 \code{0x00}，内部节点附加前缀 \code{0x01}），并对奇数层末尾孤立节点采用直接提升而非复制末尾节点的方式，从协议上同时规避第二原像攻击与比特币历史上的 CVE-2012-2459 尾节点复制延展性漏洞。
+
+世界状态 SMT 在生成账户证明时使用 32 字节位图（Bitmask）仅携带路径上的非默认兄弟节点哈希，将 256 层朴素证明从 8,192 字节压缩至约 300--400 字节，并统一支持活跃账户的存在性证明与零余额/未开户地址的不存在性证明。独立的 SPV 轻节点（\code{internal/p2p/light.go}）仅通过 TCP 同步 116 字节区块头并本地校验 PoW、LWMA 难度与累计工作量；在查询交易确认或账户余额时，轻节点向任意不可信全节点请求 \code{MerkleProof} 或 \code{StateProof} 并在本地与可信区块头的 \code{MerkleRoot} / \code{StateRoot} 进行数学核验。当测试中将某一全节点配置为返回篡改余额（$+999{,}999$）的恶意节点时，轻节点立即返回 \code{ErrForgedStateProof} 拆穿伪造响应。
+
+\section{实验评估与横向对比}
+
+\subsection{实验环境与测试方法}
+
+全部定量实验均在同一物理宿主机上完成：Windows~11（amd64），Intel Core i5-1135G7（4 物理核 / 8 逻辑线程，基频 2.40~GHz，支持 SHA-NI 指令集），Go~1.27.3。为滤除操作系统后台调度抖动，流水线类基准测试均采用 1 次预热加 5 次采样取中位数；内存分配指标通过 \code{runtime.ReadMemStats} 在显式触发 GC 后精确统计。所有实验数据与矢量图表均可通过 \code{campus-chain.exe bench --json data/bench\_results.json} 与 \code{scripts/export\_report.py} 完整复现。
+
+\subsection{区块头编码与 PoW 消融实验}
+
+表~\ref{tab:pow} 与图~\ref{fig:pow} 展示了从传统 JSON 序列化基线逐步引入 116B 定长编码、SHA-256 Midstate 预计算及多核 SPMD 穷举的消融结果。
+
+\begin{table}[htbp]
+  \centering
+  \caption{区块头编码、SHA-256 Midstate 与多核 SPMD 吞吐消融结果}
+  \label{tab:pow}
+  \small
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    \heiti 实验配置 & \heiti 吞吐率 (MH/s) & \heiti 延迟 (ns/hash) & \heiti 每次堆分配 & \heiti 相对 JSON & \heiti 相对单核 Midstate \\
+    \midrule
+    JSON 序列化 + SHA-256d（1 核基线） & 0.531  & 1882.8 & 1184 B / 12 allocs & $1.00\times$  & --- \\
+    116B 定长二进制，无 Midstate（1 核） & 4.359  & 229.4  & 0 B / 0 allocs     & $8.21\times$  & --- \\
+    116B 定长二进制 + Midstate（1 核）  & 6.275  & 159.4  & 0 B / 0 allocs     & $11.81\times$ & $1.00\times$ \\
+    116B 二进制 + Midstate + SPMD（2 核） & 11.702 & 85.5   & 0 B / 0 allocs     & $22.03\times$ & $1.87\times$ \\
+    116B 二进制 + Midstate + SPMD（4 核） & 20.245 & 49.4   & 0 B / 0 allocs     & $38.12\times$ & $3.23\times$ \\
+    116B 二进制 + Midstate + SPMD（8 线程） & 31.715 & 31.5   & 0 B / 0 allocs     & $59.71\times$ & $5.05\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/fig1_pow_ablation.pdf}
+  \caption{区块头编码、Midstate 与多核 SPMD 吞吐消融}
+  \label{fig:pow}
+\end{figure}
+
+实验结果表明，定长二进制编码消除 JSON 反射与堆分配带来 $8.21\times$ 提升；在此基础上启用 Chunk~0 Midstate 预计算将单核吞吐进一步推高 $1.44\times$（6.275 vs 4.359~MH/s），与双 SHA-256 压缩轮数从 3 轮减至 2 轮的理论极限（$1.50\times$）高度吻合；结合 64 字节缓存行防伪共享的多核 SPMD 扩展，8 线程总吞吐达到 31.715~MH/s，较单核 JSON 基线提升 $59.71\times$。
+
+\subsection{验证流水线 Amdahl 瓶颈剖析与三方执行引擎对比}
+
+在包含 500 笔 ECDSA 签名转账的大块上，表~\ref{tab:amdahl} 与图~\ref{fig:amdahl} 首先展示了低冲突负载（1,000 个互斥账户）下的阶段耗时剖析。当仅对 Stage~1 验签与 Stage~2 执行并行化时，Stage~3 串行 SMT 提交耗时 36.59~ms，占据总运行时间的 $75.1\%$，依据 Amdahl 定律将整块加速比限制在 $1.68\times$；引入 8 路前缀分片并行 CoW SMT 后，Stage~3 耗时缩减至 8.66~ms（$4.23\times$ 加速），推动端到端加速比跃升至 $4.03\times$。
+
+\begin{table}[htbp]
+  \centering
+  \caption{Stage-3 Amdahl 串行 SMT 瓶颈消融（500 笔互斥交易 / 1000 账户）}
+  \label{tab:amdahl}
+  \small
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    \heiti 流水线配置 & \heiti 线程数 & \heiti 验签 (ms) & \heiti 执行 (ms) & \heiti SMT (ms) & \heiti 总耗时 (ms) & \heiti 加速比 \\
+    \midrule
+    单核顺序基线（串行 SMT）              & 1 & 43.95 & 1.27 & 36.49 & 81.72 & $1.00\times$ \\
+    并行验签 + Block-STM（串行 SMT）       & 8 & 11.04 & 1.11 & 36.59 & 48.74 & $1.68\times$ \\
+    并行验签 + Block-STM + 8 路并行 CoW SMT & 8 & 11.63 & 0.00 & 8.66  & 20.30 & $4.03\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\linewidth]{figures/fig2_amdahl_pipeline.pdf}
+  \caption{四级验证流水线 Amdahl 串行 SMT 瓶颈定位与 8 路并行优化}
+  \label{fig:amdahl}
+\end{figure}
+
+进一步地，表~\ref{tab:threeway} 与图~\ref{fig:threeway} 在低（0\% 冲突）、中（40\% 热点 8 账户）、高（90\% 热点 4 账户）三种争用分布下对三种执行引擎进行了系统对比。所有工况下三种引擎产出的 \code{StateRoot} 均 100\% 逐字节一致。
+
+\begin{table}[htbp]
+  \centering
+  \caption{顺序基线、静态 DAG 与动态 Block-STM 三方执行引擎对比（500 交易/块，启用并行 SMT）}
+  \label{tab:threeway}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llrrrrrrlrc@{}}
+    \toprule
+    \heiti 负载冲突模式 & \heiti 执行引擎 & \heiti 线程 & \heiti 验签 & \heiti 执行 & \heiti SMT & \heiti 总耗时 & \heiti 加速比 & \heiti 波次 (ILP) & \heiti RAW 回滚 & \heiti 一致 \\
+    \midrule
+    低冲突 (0\% 互斥)   & Sequential & 1 & 44.02 & 0.00 & 38.13 & 82.15 & $1.00\times$ & ---          & 0   & PASS \\
+    低冲突 (0\% 互斥)   & Static DAG & 8 & 11.15 & 0.57 & 8.02  & 19.73 & $4.16\times$ & 1 (500.0×)   & 0   & PASS \\
+    低冲突 (0\% 互斥)   & Block-STM  & 8 & 9.65  & 0.50 & 9.47  & 19.63 & $4.19\times$ & ---          & 0   & PASS \\
+    \addlinespace[3pt]
+    中冲突 (40\% 热点-8) & Sequential & 1 & 47.90 & 0.00 & 7.05  & 54.95 & $1.00\times$ & ---          & 0   & PASS \\
+    中冲突 (40\% 热点-8) & Static DAG & 8 & 11.01 & 1.00 & 2.22  & 14.23 & $3.86\times$ & 84 (6.0×)    & 0   & PASS \\
+    中冲突 (40\% 热点-8) & Block-STM  & 8 & 10.04 & 1.50 & 2.01  & 13.56 & $4.05\times$ & ---          & 466 & PASS \\
+    \addlinespace[3pt]
+    高冲突 (90\% 热点-4) & Sequential & 1 & 46.75 & 0.00 & 3.00  & 49.75 & $1.00\times$ & ---          & 0   & PASS \\
+    高冲突 (90\% 热点-4) & Static DAG & 8 & 9.58  & 1.00 & 1.00  & 11.58 & $4.30\times$ & 334 (1.5×)   & 0   & PASS \\
+    高冲突 (90\% 热点-4) & Block-STM  & 8 & 12.04 & 1.51 & 1.00  & 14.55 & $3.42\times$ & ---          & 839 & PASS \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig3_three_way_exec.pdf}
+  \caption{三方执行引擎端到端验证延迟与微体系结构冲突代价对比}
+  \label{fig:threeway}
+\end{figure}
+
+对比数据清晰地揭示了两类并行范式的体系结构权衡：当读写集先验可知时，Static DAG 避免了投机重算与 MVCC 元数据维护，在 90\% 热点高争用下仍保持 $4.30\times$ 端到端加速，但其关键路径深度随争用急剧攀升（从 1 波次退化至 334 波次，平均并行度由 $500.0\times$ 降至 $1.5\times$），且难以适用于动态读写合约；相对地，Block-STM 无需任何先验访问列表，在低冲突时与静态调度几乎持平（0 回滚，$4.19\times$），高冲突下 RAW 回滚增至 839 次、带来约 1.5~ms 投机重执行开销，以微小的执行层代价换取了对通用智能合约的完全透明性。
+
+\subsection{SPV 带宽与全链路硬件友好度横向实测}
+
+在 20 块 $\times$ 50 笔交易（1,000 个活跃账户）链上，表~\ref{tab:spv} 与图~\ref{fig:spv} 统计了 SPV 轻节点同步带宽与密码学证明体积：轻节点仅下载 2,320 字节区块头即可节省 $98.66\%$ 的同步带宽，位图压缩将 256 层 SMT 状态证明由 8,192 字节缩减至 386 字节（$21.2\times$ 压缩）。
+
+\begin{table}[htbp]
+  \centering
+  \caption{SPV 轻节点同步带宽与密码学证明压缩开销}
+  \label{tab:spv}
+  \small
+  \begin{tabular}{@{}lrl@{}}
+    \toprule
+    \heiti 评估指标（20 块 $\times$ 50 交易，1000 活跃账户） & \heiti 数据体积 (Bytes) & \heiti 压缩 / 节省比例 \\
+    \midrule
+    完整二进制区块链体                     & 173,760 & $1.0\times$（全节点基线） \\
+    SPV 轻节点区块头链（$20 \times 116$~B）  & 2,320   & 缩减 $74.9\times$（节省 98.66\% 带宽） \\
+    域分离 Merkle 交易包含证明（51 笔/块）   & 210     & $O(\log_2 N)$ 兄弟节点 \\
+    朴素未压缩 256 层 SMT 证明              & 8,192   & $256 \times 32$~B \\
+    位图压缩 SMT 存在性 / 不存在性证明       & 386     & $21.2\times$ 压缩 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/fig4_spv_footprint.pdf}
+  \caption{SPV 轻节点同步带宽与密码学证明压缩对比}
+  \label{fig:spv}
+\end{figure}
+
+为进一步验证本系统在协议解码、内存层级与网络 I/O 上的硬件友好优势，表~\ref{tab:hw} 与图~\ref{fig:hw} 展示了与常见 Go 教学实现（JSON 与经典 \code{Jeiwan/blockchain\_go} 所用的 Go Gob 编码）以及全树克隆状态管理方案的横向对比结果。
+
+\begin{table}[htbp]
+  \centering
+  \caption{全链路硬件友好度横向消融（500 交易块解码、万级账户状态提交与紧致块广播）}
+  \label{tab:hw}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llrrrl@{}}
+    \toprule
+    \heiti 评估维度 & \heiti 对比实现方案 & \heiti 延迟 / 流量 & \heiti 堆分配 & \heiti 次数 & \heiti 量化提升 \\
+    \midrule
+    500 交易块解码 & JSON（常见 Web 教学链）       & 2899.8 $\mu$s / 219.9 KB & 450.6 KB  & 6,029  & $1.0\times$ 基线 \\
+    500 交易块解码 & Go Gob（典型 Jeiwan 基线）    & 1329.5 $\mu$s / 115.5 KB & 345.8 KB  & 2,304  & $2.2\times$ \\
+    500 交易块解码 & Fixed-168B 定长二进制（本系统） & 34.3 $\mu$s / 84.3 KB   & 88.0 KB   & 1      & $84.6\times$ 提速，分配少 $6029\times$ \\
+    \addlinespace[3pt]
+    万级账户提交   & 全树深拷贝 Full-Clone SMT    & 3014.9 $\mu$s            & 3442.0 KB & 24,477 & $1.0\times$ 基线 \\
+    万级账户提交   & 不可变 CoW 路径复制 SMT       & 397.2 $\mu$s             & 22.4 KB   & 160    & $7.6\times$ 提速，内存省 $153.8\times$ \\
+    \addlinespace[3pt]
+    500 交易块广播 & 完整二进制块广播             & 84,288 B                 & ---       & ---    & $1.0\times$ 基线 \\
+    500 交易块广播 & BIP-152 Compact Block       & 3,288 B                  & ---       & ---    & $25.6\times$ 缩减，省 96.10\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig5_hardware_friendly.pdf}
+  \caption{全链路硬件友好度横向消融（块解码、CoW 状态提交与紧致块广播）}
+  \label{fig:hw}
+\end{figure}
+
+在 500 笔交易大块解码测试中，本系统的固定 168B 二进制解码仅耗时 34.3~$\mu$s 且只产生 1 次连续堆分配，速度分别为 JSON 方案的 84.6 倍与 Go Gob 方案的 38.8 倍；在 10,000 个活跃账户世界状态下执行 10 笔账户更新时，不可变 CoW 路径复制 SMT 将单块提交延迟由 3.01~ms 降至 0.40~ms（$7.6\times$），堆内存分配量由 3,442~KB 锐减至 22.4~KB（节省 $153.8\times$）；在网络层，BIP-152 紧致块将 500 笔交易块的广播流量从 84.3~KB 压降至 3.3~KB（节省 96.10\%）。
+
+\subsection{与典型实现的横向架构对比}
+
+表~\ref{tab:compare} 从六个系统维度总结了 Campus-Chain 与常见 Go 教学链及工业界代表系统的设计取舍。在保持纯标准库与紧凑代码体量的前提下，本系统有针对性地吸收了主流公链中最具硬件友好与并发价值的核心原语。
+
+\begin{table}[htbp]
+  \centering
+  \caption{与典型教学链及主流公链的架构特性横向对比}
+  \label{tab:compare}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}lYYYY@{}}
+    \toprule
+    \heiti 系统维度 & \heiti 典型 Go 教学链 & \heiti Bitcoin Core / btcd & \heiti Ethereum (Geth) & \heiti Campus-Chain（本系统） \\
+    \midrule
+    区块头与哈希分组 & 变长文本（3--5 组） & 80B 定长（2 组 + Midstate） & 变长 RLP（约 500B） & 116B 定长（含 StateRoot 仍严格 2 组 + Midstate） \\
+    交易编码与解析 & 变长反射 / 状态机 & 变长 UTXO + Script + DER & 变长 RLP + 65B 签名 & 168B 严格定长零堆指针（0 状态机、1 alloc/块） \\
+    签名抗延展性 & 通常未处理 & BIP-62 / SegWit & EIP-2 规范低-$S$ & 定长 64B + 强制低-$S$（$s \le N/2$） \\
+    验证并发度 & 单线程顺序执行 & 并行验签 + 串行 UTXO & 串行 EVM 执行 & 多核验签 + Static DAG / Block-STM 三引擎 \\
+    状态树与共享 & 无状态根 / 全量重放 & 无 StateRoot（UTXO 集） & 16 叉 MPT & 256 层 CoW 不可变 SMT + 8 路并行 + 386B 证明 \\
+    广播与轻节点 & 全量块推送 / 无 SPV & BIP-152 紧致块 + SPV & 整块传播 + LES & BIP-152 紧致块（省 96.1\%）+ SPV 反作恶 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{总结与局限性}
+
+本文设计并实现了纯 Go 标准库区块链系统 Campus-Chain，完整通过了全部 19 项单元测试（涵盖密码学延展性防护、LWMA 抗未来时间戳与最重链重组、三引擎防双花与随机等价性模糊测试、WAL 崩溃尾部恢复、BIP-152 紧致块重建与缺块补拉、以及三节点 TCP 组网与 SPV 轻节点反作恶）及真实三独立进程验收。系统在协议定长化、硬件友好哈希计算、多核并行验证与状态证明压缩上取得了可复现的定量收益。
+
+受限于课程实验链的定位，当前实现仍存在明确边界：账本采用账户余额与 Nonce 模型，未集成图灵完备智能合约虚拟机；网络通信验证均在本机多端口多进程环境下完成，未实现公网 NAT 穿透或传输层 TLS 加密。后续工作可在此定长协议基础上进一步探索面向 FPGA 的 SHA-256 Midstate 与 168B 交易流式解析硬件卸载，以及支持多签与哈希时间锁（HTLC）的轻量级栈式脚本引擎。
+
+\section*{附录\quad 三独立进程 TCP 组网与 SPV 核验实录}
+\addcontentsline{toc}{section}{附录：三独立进程 TCP 组网与 SPV 核验实录}
+
+执行 \code{pwsh -File scripts/run-3nodes.ps1} 启动三个独立操作系统进程（独立 TCP P2P 端口 \code{:19101/:19102/:19103} 与独立存储目录），依次完成 AES-256-GCM 加密钱包创建、Midstate 挖矿、RBF 手续费替换、握手自动发现三节点全互联、紧致块同步收敛以及独立 SPV 轻节点密码学核验，实录输出如下：
+
+\begin{lstlisting}
+=== Launching 3 Independent OS Processes (Native TCP P2P + Isolated WAL Directories) ===
+PIDs: Node1=29500 (TCP :19101) | Node2=22912 (TCP :19102) | Node3=5476 (TCP :19103)
+
+[Step 1] Create AES-256-GCM encrypted wallet (Alice) & plaintext wallet (Bob)
+Alice (DPqnSWU2WWJ8r9a3Br53vXTpB9TaCU3oHN, encrypted=True)
+Bob   (D7cShQDt9iMRQmCSQ5YiwkQ61drRtSyUJj, encrypted=False)
+
+[Step 2] Mine Block #1 on Node 1 (Midstate SPMD PoW)
+{"height":1,"hash":"000afcf23292...","mine_hashes":18757,"mine_ms":1.068,"mine_workers":8,"nonce":2598,"tx_count":1}
+
+[Step 3] Submit transfer on Node 1 (fee=10), then replace via RBF (fee=50)
+Initial Tx: {"hash":"d4c1ae3816f4...","rbf_replaced":false}
+RBF Tx:     {"hash":"38b6c7b7e425...","rbf_replaced":true}
+
+[Step 4] Mine Block #2 on Node 2 (confirming RBF tx synced from Node 1)
+{"height":2,"hash":"000c210c76e2...","mine_hashes":2610,"mine_ms":0.531,"mine_workers":8,"nonce":4488,"tx_count":2}
+
+[Step 5] Query independent Node 3 status & balances (3-node full mesh via handshake discovery)
+Node 1 Tip: height=2 hash=000c210c76e2 peers=127.0.0.1:19102,127.0.0.1:19103
+Node 2 Tip: height=2 hash=000c210c76e2 peers=127.0.0.1:19101,127.0.0.1:19103
+Node 3 Tip: height=2 hash=000c210c76e2 peers=127.0.0.1:19101,127.0.0.1:19102
+Alice on N3: {"address":"DPqnSWU2WWJ8r9a3Br53vXTpB9TaCU3oHN","balance":88000,"nonce":1}
+Bob   on N3: {"address":"D7cShQDt9iMRQmCSQ5YiwkQ61drRtSyUJj","balance":12000,"nonce":0}
+
+[Step 6] Standalone SPV Light Client verifies Bob's balance & tx inclusion against Node 3 (TCP :19103)
+{
+  "header_bytes": 232, "height": 2, "synced_headers": 2,
+  "verified_account": {"address":"D7cShQDt9iMRQmCSQ5YiwkQ61drRtSyUJj","balance":12000,"nonce":0,"proof_bytes":66},
+  "verified_tx":      {"block_height":2,"confirmations":1,"hash":"38b6c7b7e425...","proof_bytes":45}
+}
+[PASS] 3-Independent-Process TCP P2P + RBF + SPV Verification Complete.
+\end{lstlisting}
+
+\end{document}

@@ -54,11 +54,12 @@ campus-chain/
 │   ├── plot_charts.py   # 矢量科研图表自动绘制脚本（无损 SVG）
 │   └── export_report.py # 一键导出内嵌矢量 SVG 的 PDF 与 Word (.docx) 书面报告
 ├── docs/
-│   ├── REPORT.md        # 书面课程项目实验报告（含矢量图表、安全证明与三进程实录）
-│   ├── REPORT.pdf       # 排版精致的可直接提交 PDF 版本（全矢量图表）
-│   ├── REPORT.docx      # 可二次编辑的 Word 版本（OOXML 矢量 SVG 内嵌）
+│   ├── REPORT.tex       # 原生 LaTeX 课程论文源文件（ctexart + booktabs + 矢量 PDF 插图）
+│   ├── REPORT.pdf       # xelatex 编译生成的学术论文级矢量 PDF（10 页）
+│   ├── REPORT.md        # Markdown 同步版实验报告
+│   ├── REPORT.docx      # Word 学术三线表 + OOXML 矢量 SVG 版本
 │   ├── COURSE_ALIGNMENT.md # 课程要求与评分表逐项对照
-│   └── figures/         # 6 张无损矢量 SVG 图表
+│   └── figures/         # 6 张学术风格无损矢量图（.svg + .pdf）
 └── go.mod               # 纯 Go 标准库，零外部依赖
 ```
 
