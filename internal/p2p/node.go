@@ -53,6 +53,7 @@ type Node struct {
 	rpcAddr     string
 	peerMu      sync.RWMutex
 	peers       map[string]*peerConn
+	ephemeral   map[net.Conn]struct{}
 	knownPeers  map[string]struct{}
 	compactMu   sync.Mutex
 	compactPend map[crypto.Hash]*partialCompact
@@ -89,6 +90,7 @@ func NewNode(bc *chain.Blockchain, cfg NodeConfig) (*Node, error) {
 		p2pLn:       ln,
 		p2pAddr:     ln.Addr().String(),
 		peers:       make(map[string]*peerConn),
+		ephemeral:   make(map[net.Conn]struct{}),
 		knownPeers:  make(map[string]struct{}),
 		compactPend: make(map[crypto.Hash]*partialCompact),
 		stopCh:      make(chan struct{}),
@@ -158,7 +160,11 @@ func (n *Node) Close() error {
 	for _, p := range n.peers {
 		_ = p.conn.Close()
 	}
+	for c := range n.ephemeral {
+		_ = c.Close()
+	}
 	n.peers = make(map[string]*peerConn)
+	n.ephemeral = make(map[net.Conn]struct{})
 	n.peerMu.Unlock()
 	n.wg.Wait()
 	return nil
@@ -265,8 +271,22 @@ func (n *Node) handleInbound(conn net.Conn) {
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 
-	// Ephemeral SPV light clients advertise an empty ListenAddr; serve their read-only requests without registering as a full peer.
+	// Ephemeral SPV light clients advertise an empty ListenAddr; serve their read-only requests
+	// with a bounded idle deadline and track the socket so Node.Close() never deadlocks.
 	if remoteVer.ListenAddr == "" {
+		n.peerMu.Lock()
+		if n.closed.Load() {
+			n.peerMu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		n.ephemeral[conn] = struct{}{}
+		n.peerMu.Unlock()
+		defer func() {
+			n.peerMu.Lock()
+			delete(n.ephemeral, conn)
+			n.peerMu.Unlock()
+		}()
 		n.readLoop(pc, false)
 		return
 	}
@@ -279,6 +299,11 @@ func (n *Node) compatible(v VersionMsg) bool {
 
 func (n *Node) registerPeer(pc *peerConn, remoteVer VersionMsg) {
 	n.peerMu.Lock()
+	if n.closed.Load() {
+		n.peerMu.Unlock()
+		_ = pc.conn.Close()
+		return
+	}
 	if existing, ok := n.peers[pc.addr]; ok {
 		n.peerMu.Unlock()
 		_ = existing.conn.Close()
@@ -320,6 +345,9 @@ func (n *Node) readLoop(pc *peerConn, registered bool) {
 		}
 	}()
 	for {
+		if !registered {
+			_ = pc.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		}
 		mType, payload, err := ReadFrame(pc.conn)
 		if err != nil {
 			return
@@ -382,6 +410,9 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 		}
 
 	case MsgTx:
+		if len(payload) != core.TxSize {
+			return
+		}
 		tx, _, err := core.UnmarshalTransaction(payload)
 		if err != nil {
 			return
@@ -511,11 +542,14 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 				_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
 				return
 			}
-			if err == nil {
-				n.CompactReconstructed.Add(1)
-				if adopted {
-					n.broadcastCompactBlock(blk, pc.addr)
-				}
+			if err != nil {
+				// BIP-152 fallback: on short-ID collision or reconstruction failure, request full block.
+				_ = pc.send(MsgGetData, EncodeInv([]InvItem{{Type: InvBlock, Hash: bh}}))
+				return
+			}
+			n.CompactReconstructed.Add(1)
+			if adopted {
+				n.broadcastCompactBlock(blk, pc.addr)
 			}
 			return
 		}
@@ -570,11 +604,14 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 			_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
 			return
 		}
-		if err == nil {
-			n.CompactReconstructed.Add(1)
-			if adopted {
-				n.broadcastCompactBlock(blk, pc.addr)
-			}
+		if err != nil {
+			// BIP-152 fallback: fetch full block if partial reconstruction fails validation.
+			_ = pc.send(MsgGetData, EncodeInv([]InvItem{{Type: InvBlock, Hash: resp.BlockHash}}))
+			return
+		}
+		n.CompactReconstructed.Add(1)
+		if adopted {
+			n.broadcastCompactBlock(blk, pc.addr)
 		}
 	}
 }

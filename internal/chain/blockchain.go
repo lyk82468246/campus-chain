@@ -466,11 +466,6 @@ func (bc *Blockchain) BuildCandidateBlock(miner crypto.Address, timestamp uint32
 	if timestamp < parent.block.Header.Timestamp {
 		timestamp = parent.block.Header.Timestamp
 	}
-	for _, tx := range transfers {
-		if tx.Timestamp > timestamp {
-			timestamp = tx.Timestamp
-		}
-	}
 	var totalFees uint64
 	for _, tx := range transfers {
 		totalFees += tx.Fee

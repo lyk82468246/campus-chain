@@ -118,6 +118,9 @@ func (lc *LightClient) addHeader(h core.BlockHeader) error {
 	if h.Height != parent.header.Height+1 || h.Timestamp < parent.header.Timestamp {
 		return errors.New("invalid header height or timestamp")
 	}
+	if uint64(h.Timestamp) > uint64(time.Now().Unix())+uint64(chain.MaxFutureBlockDrift) {
+		return chain.ErrFutureTimestamp
+	}
 	branchHeaders := make([]core.BlockHeader, parent.header.Height+1)
 	for cur := parent; cur != nil; cur = cur.parent {
 		branchHeaders[cur.header.Height] = cur.header

@@ -219,3 +219,33 @@ func TestRejectFutureTimestampBlock(t *testing.T) {
 		t.Fatalf("expected ErrFutureTimestamp, got %v", err)
 	}
 }
+
+func TestFutureTxTimestampCannotPoisonMinerBlock(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	bc, _ := New(Config{Params: params})
+	alice, _ := crypto.GenerateKeyPair()
+	bob, _ := crypto.GenerateKeyPair()
+
+	// Fund Alice in Block 1.
+	if _, _, _, err := bc.MineBlock(context.Background(), alice.Address(), 2); err != nil {
+		t.Fatal(err)
+	}
+	// Attacker submits a valid signed tx with a far-future timestamp (year 2106).
+	poisonTx, err := core.NewTransfer(alice, bob.Address(), 1000, 10, 0, 0xFFFFFFFF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bc.SubmitTx(poisonTx); err != nil {
+		t.Fatal(err)
+	}
+	// Honest miner must still mine and commit Block 2 cleanly without inheriting 0xFFFFFFFF.
+	blk, _, _, err := bc.MineBlock(context.Background(), alice.Address(), 2)
+	if err != nil {
+		t.Fatalf("miner block poisoned by future tx timestamp: %v", err)
+	}
+	if len(blk.Transactions) != 2 || bc.Height() != 2 || bc.Account(bob.Address()).Balance != 1000 {
+		t.Fatalf("unexpected post-mine state: height=%d txs=%d bob=%d",
+			bc.Height(), len(blk.Transactions), bc.Account(bob.Address()).Balance)
+	}
+}

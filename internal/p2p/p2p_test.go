@@ -162,3 +162,109 @@ func TestCompactBlockMempoolHitAndPartialGapRecovery(t *testing.T) {
 		t.Fatalf("expected exactly 1 compact gap request, got %d", n2.CompactGapRequests.Load())
 	}
 }
+
+func TestLightClientRejectsFutureTimestampHeader(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	bc, _ := chain.New(chain.Config{Params: params})
+	alice, _ := crypto.GenerateKeyPair()
+
+	futureTS := uint32(1999999999)
+	blk, _, err := bc.BuildCandidateBlock(alice.Address(), futureTS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := consensus.MineMidstateSPMD(context.Background(), &blk.Header, 2); err != nil {
+		t.Fatal(err)
+	}
+
+	lc := NewLightClient(params)
+	if err := lc.addHeader(blk.Header); !errors.Is(err, chain.ErrFutureTimestamp) {
+		t.Fatalf("expected light client to reject future-timestamp header with ErrFutureTimestamp, got %v", err)
+	}
+}
+
+func TestIdleLightClientDoesNotDeadlockNodeClose(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	bc, _ := chain.New(chain.Config{Params: params})
+	n, err := NewNode(bc, NodeConfig{P2PAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Open an ephemeral SPV light-client TCP connection and leave it completely idle.
+	lc := NewLightClient(params)
+	conn, err := lc.dialPeer(n.P2PAddr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	// Closing the full node must NOT deadlock on the idle ephemeral light-client goroutine.
+	done := make(chan error, 1)
+	go func() { done <- n.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Node.Close returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Node.Close deadlocked while an ephemeral SPV light client connection was idle")
+	}
+}
+
+func TestCompactBlockFallbackToFullBlockOnCorruption(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	bc1, _ := chain.New(chain.Config{Params: params})
+	bc2, _ := chain.New(chain.Config{Params: params})
+
+	n1, _ := NewNode(bc1, NodeConfig{P2PAddr: "127.0.0.1:0"})
+	defer n1.Close()
+	n2, _ := NewNode(bc2, NodeConfig{P2PAddr: "127.0.0.1:0", SeedPeers: []string{n1.P2PAddr()}})
+	defer n2.Close()
+
+	alice, _ := crypto.GenerateKeyPair()
+	bob, _ := crypto.GenerateKeyPair()
+
+	// Mine Block 1 on N1 and sync to N2.
+	if _, _, _, err := n1.MineAndBroadcast(context.Background(), alice.Address()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 3*time.Second, func() bool { return bc2.Height() == 1 }, "sync block 1")
+
+	// Mine Block 2 locally on N1 (with 1 transfer) WITHOUT broadcasting yet.
+	tx1, _ := core.NewTransfer(alice, bob.Address(), 1500, 10, 0, uint32(time.Now().Unix()))
+	if _, err := bc1.SubmitTx(tx1); err != nil {
+		t.Fatal(err)
+	}
+	blk2, _, _, err := bc1.MineBlock(context.Background(), alice.Address(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Send a corrupted CompactBlock (coinbase value tampered) from N1 to N2 while N2 has tx1 in mempool.
+	// Compact reconstruction will fail Merkle/coinbase validation -> BIP-152 fallback MUST fetch full Block 2!
+	if _, err := bc2.SubmitTx(tx1); err != nil {
+		t.Fatal(err)
+	}
+	cb := BuildCompactBlock(blk2)
+	cb.Coinbase.Value += 1 // corrupt compact block payload so reconstruction fails
+	n1.peerMu.RLock()
+	var peer *peerConn
+	for _, p := range n1.peers {
+		peer = p
+	}
+	n1.peerMu.RUnlock()
+	if peer == nil {
+		t.Fatal("expected connected peer on n1")
+	}
+	if err := peer.send(MsgCompactBlock, cb.MarshalBinary()); err != nil {
+		t.Fatal(err)
+	}
+
+	waitUntil(t, 3*time.Second, func() bool {
+		return bc2.Height() == 2 && bc2.Account(bob.Address()).Balance == 1500
+	}, "BIP-152 fallback to full block")
+}
