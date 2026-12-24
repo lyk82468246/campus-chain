@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Static analysis (go vet)
+        run: go vet ./...
+
+      - name: Unit & concurrency tests with Race Detector
+        run: go test -race -count=1 -v ./...
+
+      - name: Build CLI & run 6-stage demo
+        run: |
+          go build -o data/bin/campus-chain ./cmd/chain
+          ./data/bin/campus-chain demo
+
+      - name: Run 3-independent-process TCP P2P + RBF + SPV script
+        run: bash scripts/run-3nodes.sh

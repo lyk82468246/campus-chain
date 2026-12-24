@@ -129,7 +129,7 @@
     \heiti 字节偏移 & \heiti 长度 (B) & \heiti 字段名 & \heiti 数据类型 & \heiti SHA-256 分组归属与硬件特性 \\
     \midrule
     \code{0..1}     & 2  & \code{Version}            & \code{uint16}   & Chunk~0（静态前缀，挖矿前压缩一次固化为 Midstate） \\
-    \code{2..3}     & 2  & \code{Network}            & \code{uint16}   & Chunk~0（网络魔数 \code{0xFD03}，防止跨链重放） \\
+    \code{2..3}     & 2  & \code{Network}            & \code{uint16}   & Chunk~0（网络魔数 \code{0xCC03}，防止跨链重放） \\
     \code{4..7}     & 4  & \code{Height}             & \code{uint32}   & Chunk~0（区块高度） \\
     \code{8..39}    & 32 & \code{PrevHash}           & \code{[32]byte} & Chunk~0（父区块头双 SHA-256 摘要） \\
     \code{40..63}   & 24 & \code{MerkleRoot[0:24]}   & \code{[24]byte} & Chunk~0（前 24 字节，恰好填满 64B 分组边界） \\

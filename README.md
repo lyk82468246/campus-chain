@@ -25,11 +25,14 @@ go build -o data/bin/campus-chain.exe ./cmd/chain
 ./data/bin/campus-chain.exe demo
 
 # 4. 真实 3 个独立操作系统进程 TCP 组网 + RBF + SPV 轻节点验证
+#    Windows (PowerShell):
 pwsh -ExecutionPolicy Bypass -File scripts/run-3nodes.ps1
+#    Linux / macOS (Bash):
+bash scripts/run-3nodes.sh
 
-# 5. 一键复现微体系结构消融实验并重新生成 4 张高清科研图表
+# 5. 一键复现微体系结构消融实验并重新生成全部 6 张无损矢量图表与书面报告
 ./data/bin/campus-chain.exe bench --json data/bench_results.json
-python scripts/plot_charts.py data/bench_results.json docs/figures
+python scripts/export_report.py
 ```
 
 ---
@@ -50,9 +53,10 @@ campus-chain/
 │   ├── p2p/             # 原生 TCP 帧协议节点、轻量本地 HTTP CLI 控制口、独立 SPV 轻节点 LightClient
 │   └── demo/            # 端到端演示与微体系结构消融实验套件
 ├── scripts/
-│   ├── run-3nodes.ps1   # 真实 3 独立进程 TCP 组网、加密钱包、RBF 与 SPV 验收脚本
-│   ├── plot_charts.py   # 矢量科研图表自动绘制脚本（无损 SVG）
-│   └── export_report.py # 一键导出内嵌矢量 SVG 的 PDF 与 Word (.docx) 书面报告
+│   ├── run-3nodes.ps1   # 真实 3 独立进程 TCP 组网、加密钱包、RBF 与 SPV 验收脚本（Windows）
+│   ├── run-3nodes.sh    # 真实 3 独立进程 TCP 组网、加密钱包、RBF 与 SPV 验收脚本（Linux / macOS）
+│   ├── plot_charts.py   # 矢量科研图表自动绘制脚本（无损 SVG + PDF）
+│   └── export_report.py # 一键编译 LaTeX 矢量 PDF 与 OOXML SVG Word (.docx) 书面报告
 ├── docs/
 │   ├── REPORT.tex       # 原生 LaTeX 课程论文源文件（ctexart + booktabs + 矢量 PDF 插图）
 │   ├── REPORT.pdf       # xelatex 编译生成的学术论文级矢量 PDF（10 页）

@@ -9,7 +9,7 @@ import (
 
 const (
 	ProtocolVersion uint16 = 3
-	NetworkMagic    uint16 = 0xFD03
+	NetworkMagic    uint16 = 0xCC03
 
 	// HeaderSize is strictly 116 bytes (<= 119 bytes), so SHA-256 padding (9 bytes)
 	// fits in EXACTLY TWO 64-byte SHA-256 compression chunks.
