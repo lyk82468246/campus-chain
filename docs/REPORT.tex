@@ -160,6 +160,30 @@
 \end{equation}
 节点始终追随累计总工作量 $\sum_{b \in \mathcal{C}} \mathrm{Work}(b)$ 严格更大的合法分支，而非单纯比较区块高度。当发生分叉重组（Reorg）时，系统自动回溯至最近公共祖先（LCA），重建主链与交易索引，并将旧分支上被孤立的普通转账重新放回交易池等待后续打包。
 
+\subsection{托管运行时（Go）中的微体系结构优化机理}
+
+传统体系结构优化常依赖 C 语言手动内存管理、对齐修饰符或内联汇编；而在带有垃圾回收（GC）的托管语言 Go 中，若不加约束地使用变长切片、接口反射或频繁堆分配，硬件层面的优化往往会被运行时分配器与 GC 扫描抵消。本文在不使用 \code{unsafe} 包、不编写手工汇编、零外部依赖的前提下，顺应 Go 编译器逃逸分析、内存连续布局与标准库底层汇编后端的特征，将五类典型底层优化手段映射为纯 Go 实现，如表~\ref{tab:go-opt} 所示。
+
+\begin{table}[htbp]
+  \centering
+  \caption{传统 C / 汇编底层优化手段与本文纯 Go（零 \code{unsafe}）实现对照}
+  \label{tab:go-opt}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}lYY@{}}
+    \toprule
+    \heiti 传统 C / 汇编手段 & \heiti 本文纯 Go（零 \code{unsafe}）等价实现 & \heiti 底层硬件与运行时效应 \\
+    \midrule
+    栈帧缓冲与手工规避 \code{malloc} & 纯值类型定长数组（\code{[116]byte}/\code{[64]byte}）配合逃逸分析 & 热点循环零堆分配；168B 交易不含指针，切片被 GC 标为 \code{noscan} 零扫描 \\
+    手写 SHA-NI 汇编与寄存器复用 & 复用标准库 \code{crypto/sha256} 汇编后端与 \code{BinaryMarshaler} & 经 CPUID 自动启用 SHA-NI 硬件指令，借 108B 状态快照跳过 Chunk~0 压缩 \\
+    \code{alignas(64)} 防多核伪共享 & \code{paddedCounter} 显式 56B 哑字段填充与每 1024 次摊销检查 & 计数器独占 64B 缓存行，抑制多核并发下的 MESI 缓存一致性总线流量 \\
+    寄存器级无符号整数比较 & \code{nBits} 预展开为 \code{[32]byte} 与 4 次 \code{BigEndian.Uint64} & 编译器内联为 \code{MOV}/\code{BSWAP} 指令，消除 \code{big.Int} 堆分配 \\
+    无锁内存分片与对象池 & Static DAG 预展平连续数组与 CoW 不可变 8 路子树 & 消除哈希表查找与全树深拷贝（堆分配降 $153.8\times$），利于硬件顺序预取 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+需要指出的是，纯托管实现相对手写 C/汇编仍存在少量固有开销：例如热循环内调用 \code{UnmarshalBinary} 恢复 Midstate 会引入接口分派与状态字节拷贝开销，使实测单核 Midstate 加速比为 $1.44\times$，略低于压缩轮数缩减的理论上限 $1.50\times$；同时亦无法手写 AVX2 多路向量化压缩指令。然而，该方案在保持 100\% 内存安全、零外部依赖与跨平台可移植性的同时，仍获取了底层硬件亲和设计的核心收益（8 线程 31.7~MH/s，500 交易块解码仅耗时 34.3~$\mu$s 且仅 1 次堆分配），实现了教学可读性与系统性能的均衡。
+
 \section{并行区块验证流水线与安全性分析}
 
 \subsection{四级验证流水线与三方执行引擎}
