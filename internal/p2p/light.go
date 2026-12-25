@@ -92,6 +92,11 @@ func (lc *LightClient) dialPeer(peerAddr string) (net.Conn, error) {
 		_ = conn.Close()
 		return nil, err
 	}
+	mType, _, err = ReadFrame(conn)
+	if err != nil || mType != MsgVerAck {
+		_ = conn.Close()
+		return nil, errors.New("light handshake failed: expected VerAck")
+	}
 	return conn, nil
 }
 

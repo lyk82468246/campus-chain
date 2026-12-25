@@ -143,8 +143,10 @@ func TestCompactBlockMempoolHitAndPartialGapRecovery(t *testing.T) {
 	if _, _, _, err := n1.MineAndBroadcast(context.Background(), alice.Address()); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, 3*time.Second, func() bool { return bc2.Height() == 2 }, "n2 compact block 2")
-	if n2.CompactReconstructed.Load() < 2 || n2.CompactGapRequests.Load() != 0 {
+	waitUntil(t, 3*time.Second, func() bool {
+		return bc2.Height() == 2 && n2.CompactReconstructed.Load() >= 2
+	}, "n2 compact block 2")
+	if n2.CompactGapRequests.Load() != 0 {
 		t.Fatalf("expected zero-gap compact reconstruction, got reconstructed=%d gaps=%d",
 			n2.CompactReconstructed.Load(), n2.CompactGapRequests.Load())
 	}

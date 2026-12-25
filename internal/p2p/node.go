@@ -235,12 +235,17 @@ func (n *Node) Connect(addr string) error {
 		_ = conn.Close()
 		return err
 	}
+	mType, _, err = ReadFrame(conn)
+	if err != nil || mType != MsgVerAck {
+		_ = conn.Close()
+		return errors.New("handshake failed: expected VerAck")
+	}
 	_ = conn.SetReadDeadline(time.Time{})
 
 	if remoteVer.ListenAddr != "" {
 		pc.addr = remoteVer.ListenAddr
 	}
-	n.registerPeer(pc, remoteVer)
+	n.registerPeer(pc, remoteVer, false)
 	return nil
 }
 
@@ -287,31 +292,59 @@ func (n *Node) handleInbound(conn net.Conn) {
 			delete(n.ephemeral, conn)
 			n.peerMu.Unlock()
 		}()
+		if err := pc.send(MsgVerAck, nil); err != nil {
+			_ = conn.Close()
+			return
+		}
 		n.readLoop(pc, false)
 		return
 	}
-	n.registerPeer(pc, remoteVer)
+	n.registerPeer(pc, remoteVer, true)
 }
 
 func (n *Node) compatible(v VersionMsg) bool {
 	return v.Version == core.ProtocolVersion && v.Network == core.NetworkMagic && v.Genesis == n.bc.GenesisHash()
 }
 
-func (n *Node) registerPeer(pc *peerConn, remoteVer VersionMsg) {
+func (n *Node) registerPeer(pc *peerConn, remoteVer VersionMsg, sendVerAck bool) {
+	if sendVerAck {
+		pc.writeMu.Lock()
+	}
 	n.peerMu.Lock()
 	if n.closed.Load() {
 		n.peerMu.Unlock()
+		if sendVerAck {
+			pc.writeMu.Unlock()
+		}
 		_ = pc.conn.Close()
 		return
 	}
-	if existing, ok := n.peers[pc.addr]; ok {
-		n.peerMu.Unlock()
-		_ = existing.conn.Close()
-		n.peerMu.Lock()
-	}
+	oldPeer := n.peers[pc.addr]
 	n.peers[pc.addr] = pc
 	n.knownPeers[pc.addr] = struct{}{}
+	n.wg.Add(1) // tracked atomically under peerMu while !closed -> cannot race with Close().wg.Wait()
+	var toDial []string
+	for _, p := range remoteVer.Peers {
+		if p != "" && p != n.p2pAddr {
+			if _, ok := n.peers[p]; !ok {
+				toDial = append(toDial, p)
+			}
+		}
+	}
+	n.wg.Add(len(toDial))
 	n.peerMu.Unlock()
+
+	if sendVerAck {
+		_ = pc.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		err := WriteFrame(pc.conn, MsgVerAck, nil)
+		pc.writeMu.Unlock()
+		if err != nil {
+			_ = pc.conn.Close()
+		}
+	}
+	if oldPeer != nil {
+		_ = oldPeer.conn.Close()
+	}
 
 	// Kick off Headers-First sync if peer has strictly more work or higher height, and pull mempool.
 	if remoteVer.TotalWork != nil && remoteVer.TotalWork.Cmp(n.bc.TipWork()) > 0 {
@@ -320,13 +353,15 @@ func (n *Node) registerPeer(pc *peerConn, remoteVer VersionMsg) {
 	_ = pc.send(MsgGetMempool, nil)
 
 	// Opportunistically connect to peers advertised in handshake.
-	for _, p := range remoteVer.Peers {
-		if p != "" && p != n.p2pAddr {
-			go func(target string) { _ = n.Connect(target) }(p)
-		}
+	for _, p := range toDial {
+		go func(target string) {
+			defer n.wg.Done()
+			if !n.closed.Load() {
+				_ = n.Connect(target)
+			}
+		}(p)
 	}
 
-	n.wg.Add(1)
 	go func() {
 		defer n.wg.Done()
 		n.readLoop(pc, true)
@@ -407,6 +442,7 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 		}
 		if err == nil && adopted {
 			n.broadcastInv([]InvItem{{Type: InvBlock, Hash: blk.Hash()}}, pc.addr)
+			_ = pc.send(MsgGetMempool, nil)
 		}
 
 	case MsgTx:
