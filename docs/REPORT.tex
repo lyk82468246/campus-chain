@@ -27,8 +27,15 @@
 }
 
 \captionsetup{font=small,labelfont=bf,labelsep=quad}
-\captionsetup[table]{position=top,skip=5pt}
-\captionsetup[figure]{position=bottom,skip=5pt}
+\captionsetup[table]{position=top,skip=4pt}
+\captionsetup[figure]{position=bottom,skip=4pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.80}
 
 \lstset{
   basicstyle=\ttfamily\scriptsize,
@@ -82,7 +89,7 @@
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.96\linewidth]{figures/fig0_architecture.pdf}
+  \includegraphics[width=\linewidth]{figures/fig0_architecture.pdf}
   \caption{系统总体分层架构与 SPV 核验交互图}
   \label{fig:arch}
 \end{figure}
@@ -242,10 +249,11 @@
   \centering
   \caption{区块头编码、SHA-256 Midstate 与多核 SPMD 吞吐消融结果}
   \label{tab:pow}
-  \small
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
   \begin{tabular}{@{}lrrrrr@{}}
     \toprule
-    \heiti 实验配置 & \heiti 吞吐率 (MH/s) & \heiti 延迟 (ns/hash) & \heiti 每次堆分配 & \heiti 相对 JSON & \heiti 相对单核 Midstate \\
+    \heiti 实验配置 & \heiti 吞吐 (MH/s) & \heiti 延迟 (ns/hash) & \heiti 堆分配 / 次 & \heiti vs JSON & \heiti vs 单核 Midstate \\
     \midrule
     JSON 序列化 + SHA-256d（1 核基线） & 0.531  & 1882.8 & 1184 B / 12 allocs & $1.00\times$  & --- \\
     116B 定长二进制，无 Midstate（1 核） & 4.359  & 229.4  & 0 B / 0 allocs     & $8.21\times$  & --- \\
@@ -259,7 +267,7 @@
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.95\linewidth]{figures/fig1_pow_ablation.pdf}
+  \includegraphics[width=\linewidth]{figures/fig1_pow_ablation.pdf}
   \caption{区块头编码、Midstate 与多核 SPMD 吞吐消融}
   \label{fig:pow}
 \end{figure}
@@ -288,7 +296,7 @@
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.78\linewidth]{figures/fig2_amdahl_pipeline.pdf}
+  \includegraphics[width=0.92\linewidth]{figures/fig2_amdahl_pipeline.pdf}
   \caption{四级验证流水线 Amdahl 串行 SMT 瓶颈定位与 8 路并行优化}
   \label{fig:amdahl}
 \end{figure}
@@ -322,7 +330,7 @@
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.96\linewidth]{figures/fig3_three_way_exec.pdf}
+  \includegraphics[width=\linewidth]{figures/fig3_three_way_exec.pdf}
   \caption{三方执行引擎端到端验证延迟与微体系结构冲突代价对比}
   \label{fig:threeway}
 \end{figure}
@@ -353,7 +361,7 @@
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.95\linewidth]{figures/fig4_spv_footprint.pdf}
+  \includegraphics[width=\linewidth]{figures/fig4_spv_footprint.pdf}
   \caption{SPV 轻节点同步带宽与密码学证明压缩对比}
   \label{fig:spv}
 \end{figure}
@@ -385,7 +393,7 @@
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.98\linewidth]{figures/fig5_hardware_friendly.pdf}
+  \includegraphics[width=\linewidth]{figures/fig5_hardware_friendly.pdf}
   \caption{全链路硬件友好度横向消融（块解码、CoW 状态提交与紧致块广播）}
   \label{fig:hw}
 \end{figure}
@@ -422,6 +430,7 @@
 受限于课程实验链的定位，当前实现仍存在明确边界：账本采用账户余额与 Nonce 模型，未集成图灵完备智能合约虚拟机；网络通信验证均在本机多端口多进程环境下完成，未实现公网 NAT 穿透或传输层 TLS 加密。后续工作可在此定长协议基础上进一步探索面向 FPGA 的 SHA-256 Midstate 与 168B 交易流式解析硬件卸载，以及支持多签与哈希时间锁（HTLC）的轻量级栈式脚本引擎。
 
 \section*{附录\quad 三独立进程 TCP 组网与 SPV 核验实录}
+\markboth{附录\quad 三独立进程 TCP 组网与 SPV 核验实录}{附录}
 \addcontentsline{toc}{section}{附录：三独立进程 TCP 组网与 SPV 核验实录}
 
 执行 \code{pwsh -File scripts/run-3nodes.ps1} 启动三个独立操作系统进程（独立 TCP P2P 端口 \code{:19101/:19102/:19103} 与独立存储目录），依次完成 AES-256-GCM 加密钱包创建、Midstate 挖矿、RBF 手续费替换、握手自动发现三节点全互联、紧致块同步收敛以及独立 SPV 轻节点密码学核验，实录输出如下：

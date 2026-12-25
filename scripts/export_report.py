@@ -47,73 +47,74 @@ ARCH_SVG = os.path.join(FIG_DIR, "fig0_architecture.svg")
 
 
 def generate_arch_svg(png_dir=None):
-    """Render a restrained monochrome/academic-blueprint vector architecture diagram."""
+    """Render a restrained academic architecture diagram at exact 1:1 LaTeX print width (6.30 in)."""
     os.makedirs(FIG_DIR, exist_ok=True)
     plt.rcParams["font.sans-serif"] = ["SimSun", "Times New Roman", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
     plt.rcParams["svg.fonttype"] = "path"
     plt.rcParams["pdf.fonttype"] = 42
 
-    fig, ax = plt.subplots(figsize=(10.2, 3.55), dpi=300)
+    fig, ax = plt.subplots(figsize=(6.30, 2.55), dpi=300)
     ax.set_xlim(0, 100)
-    ax.set_ylim(0, 36)
+    ax.set_ylim(0, 40)
     ax.axis("off")
 
-    def box(x, y, w, h, title, lines, fc="#FFFFFF", ec="#222222", ls="-", lw=0.95):
+    def box(x, y, w, h, title, lines, fc="#FFFFFF", ec="#222222", ls="-", lw=0.85):
         patch = FancyBboxPatch(
-            (x, y), w, h, boxstyle="round,pad=0.25,rounding_size=0.45",
+            (x, y), w, h, boxstyle="round,pad=0.2,rounding_size=0.4",
             facecolor=fc, edgecolor=ec, linewidth=lw, linestyle=ls
         )
         ax.add_patch(patch)
-        ax.text(x + w / 2, y + h - 1.9, title, ha="center", va="top",
-                fontsize=9.2, fontweight="bold", color="#111111")
+        ax.text(x + w / 2, y + h - 1.5, title, ha="center", va="top",
+                fontsize=7.8, fontweight="bold", color="#111111")
+        step = (h - 5.2) / max(len(lines), 1)
         for idx, ln in enumerate(lines):
-            ax.text(x + w / 2, y + h - 4.4 - idx * 2.25, ln, ha="center", va="top",
-                    fontsize=7.9, color="#222222")
+            ax.text(x + w / 2, y + h - 4.7 - idx * step, ln, ha="center", va="top",
+                    fontsize=6.9, color="#222222")
 
     def arrow(x1, y1, x2, y2, both=False):
         style = "<->" if both else "->"
         ax.annotate(
             "", xy=(x2, y2), xytext=(x1, y1),
-            arrowprops=dict(arrowstyle=style, color="#222222", lw=0.95, shrinkA=2, shrinkB=2)
+            arrowprops=dict(arrowstyle=style, color="#222222", lw=0.85, shrinkA=1.5, shrinkB=1.5)
         )
 
     outer = FancyBboxPatch(
-        (26, 1.4), 72.6, 33.2, boxstyle="round,pad=0.25,rounding_size=0.6",
-        facecolor="#FAFAFA", edgecolor="#333333", linewidth=1.0, linestyle="--"
+        (25.2, 0.8), 74.0, 38.4, boxstyle="round,pad=0.2,rounding_size=0.5",
+        facecolor="#FAFAFA", edgecolor="#333333", linewidth=0.9, linestyle="--"
     )
     ax.add_patch(outer)
-    ax.text(27.5, 33.4, "全节点 (Full Node，纯 Go 标准库实现)",
-            fontsize=9.4, fontweight="bold", color="#111111", va="top")
+    ax.text(26.6, 38.2, "全节点 (Full Node，纯 Go 标准库零依赖实现)",
+            fontsize=8.0, fontweight="bold", color="#111111", va="top")
 
-    box(1.2, 21.6, 20.4, 10.6, "CLI 控制客户端",
+    box(0.6, 23.0, 21.6, 13.8, "CLI 控制客户端",
         ["wallet / send / mine", "status / balance / tx", "本地 HTTP JSON RPC"],
-        fc="#F4F6F8")
-    box(1.2, 2.8, 20.4, 14.0, "独立 SPV 轻节点",
-        ["仅同步 116B 区块头", "校验 PoW / LWMA / Work", "本地核验 Merkle / SMT", "检测伪造状态证明"],
-        fc="#F4F6F8")
+        fc="#F3F5F8")
+    box(0.6, 1.8, 21.6, 18.2, "独立 SPV 轻节点",
+        ["仅同步 116B 区块头", "校验 PoW / LWMA", "核验 Merkle / SMT", "检测伪造状态证明"],
+        fc="#F3F5F8")
 
-    box(28.0, 21.4, 32.0, 9.8, "原生 TCP 二进制 P2P 层",
-        ["Version/VerAck 握手与邻居发现", "Headers-First · 指数 BlockLocator", "BIP-152 紧致块 · SPV 证明响应"])
-    box(63.2, 21.4, 33.6, 9.8, "交易池 (Mempool) 与区块 DAG",
+    box(26.8, 22.8, 34.0, 12.6, "原生 TCP 二进制 P2P 层",
+        ["Version/VerAck 对称握手发现", "Headers-First · BlockLocator", "BIP-152 紧致块 · SPV 证明响应"])
+    box(63.8, 22.8, 34.2, 12.6, "交易池与区块 DAG 账本",
         ["168B 定长交易 · 费率优先与 RBF", "累计工作量最重链 (Chainwork)", "分叉重组 (Reorg) 与孤块回池"])
 
-    box(28.0, 2.8, 32.0, 15.2, "硬件友好 PoW 共识引擎",
+    box(26.8, 1.6, 34.0, 17.0, "硬件友好 PoW 共识引擎",
         ["116B 定长头 (严格 2 SHA-256 分组)", "Chunk 0 Midstate 预计算 (0 alloc)", "64B 缓存行对齐多核 SPMD 穷举", "256-bit nBits + LWMA-1 动态调难"])
-    box(63.2, 2.8, 33.6, 15.2, "四级并行区块验证流水线",
+    box(63.8, 1.6, 34.2, 17.0, "四级并行区块验证流水线",
         ["Stage 1: 多核低-S ECDSA 验签", "Stage 2: Static DAG / Block-STM", "Stage 3: 8路并行不可变 CoW SMT", "Stage 4: 节点隔离 CRC32 WAL 落盘"])
 
-    arrow(22.0, 26.8, 27.6, 26.8)
-    arrow(22.0, 10.5, 27.6, 24.0, both=True)
-    arrow(60.4, 26.3, 62.8, 26.3, both=True)
-    arrow(79.9, 21.0, 79.9, 18.4, both=True)
-    arrow(60.4, 10.4, 62.8, 10.4)
+    arrow(22.5, 29.8, 26.4, 29.8)
+    arrow(22.5, 11.5, 26.4, 26.0, both=True)
+    arrow(61.1, 29.1, 63.5, 29.1, both=True)
+    arrow(80.9, 22.4, 80.9, 19.0, both=True)
+    arrow(61.1, 10.1, 63.5, 10.1)
 
-    fig.tight_layout(pad=0.15)
-    fig.savefig(ARCH_SVG, format="svg", bbox_inches="tight")
-    fig.savefig(os.path.join(FIG_DIR, "fig0_architecture.pdf"), format="pdf", bbox_inches="tight")
+    fig.tight_layout(pad=0.08)
+    fig.savefig(ARCH_SVG, format="svg", bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(os.path.join(FIG_DIR, "fig0_architecture.pdf"), format="pdf", bbox_inches="tight", pad_inches=0.04)
     if png_dir:
-        fig.savefig(os.path.join(png_dir, "fig0_architecture.png"), format="png", dpi=200, bbox_inches="tight")
+        fig.savefig(os.path.join(png_dir, "fig0_architecture.png"), format="png", dpi=220, bbox_inches="tight", pad_inches=0.04)
     plt.close(fig)
 
 

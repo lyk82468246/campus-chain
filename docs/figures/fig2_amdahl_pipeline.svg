@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
   "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="552.120936pt" height="253.418219pt" viewBox="0 0 552.120936 253.418219" xmlns="http://www.w3.org/2000/svg" version="1.1">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="417.649063pt" height="169.129865pt" viewBox="0 0 417.649063 169.129865" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:date>2026-12-25T10:26:49.989395</dc:date>
+    <dc:date>2026-12-25T10:42:37.240689</dc:date>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -21,114 +21,114 @@
  </defs>
  <g id="figure_1">
   <g id="patch_1">
-   <path d="M 0 253.418219 
-L 552.120936 253.418219 
-L 552.120936 0 
+   <path d="M 0 169.129865 
+L 417.649063 169.129865 
+L 417.649063 0 
 L 0 0 
 z
 " style="fill: #ffffff"/>
   </g>
   <g id="axes_1">
    <g id="patch_2">
-    <path d="M 32.657813 225.2965 
-L 544.920936 225.2965 
-L 544.920936 7.2 
-L 32.657813 7.2 
+    <path d="M 29.731563 146.948771 
+L 414.769063 146.948771 
+L 414.769063 3.790155 
+L 29.731563 3.790155 
 z
 " style="fill: #ffffff"/>
    </g>
    <g id="patch_3">
-    <path d="M 55.9425 225.2965 
-L 136.765382 225.2965 
-L 136.765382 129.14084 
-L 55.9425 129.14084 
+    <path d="M 62.94566 146.948771 
+L 114.612034 146.948771 
+L 114.612034 84.850173 
+L 62.94566 84.850173 
 z
-" clip-path="url(#p99d841b9db)" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_4">
-    <path d="M 248.377933 225.2965 
-L 329.200815 225.2965 
-L 329.200815 201.151484 
-L 248.377933 201.151484 
+    <path d="M 185.960836 146.948771 
+L 237.627209 146.948771 
+L 237.627209 131.3556 
+L 185.960836 131.3556 
 z
-" clip-path="url(#p99d841b9db)" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_5">
-    <path d="M 440.813366 225.2965 
-L 521.636248 225.2965 
-L 521.636248 199.847649 
-L 440.813366 199.847649 
+    <path d="M 308.976011 146.948771 
+L 360.642385 146.948771 
+L 360.642385 130.513566 
+L 308.976011 130.513566 
 z
-" clip-path="url(#p99d841b9db)" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_6">
-    <path d="M 55.9425 129.14084 
-L 136.765382 129.14084 
-L 136.765382 126.353782 
-L 55.9425 126.353782 
+    <path d="M 62.94566 84.850173 
+L 114.612034 84.850173 
+L 114.612034 83.050254 
+L 62.94566 83.050254 
 z
-" clip-path="url(#p99d841b9db)" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_7">
-    <path d="M 248.377933 201.151484 
-L 329.200815 201.151484 
-L 329.200815 198.718825 
-L 248.377933 198.718825 
+    <path d="M 185.960836 131.3556 
+L 237.627209 131.3556 
+L 237.627209 129.784557 
+L 185.960836 129.784557 
 z
-" clip-path="url(#p99d841b9db)" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_8">
-    <path d="M 440.813366 199.847649 
-L 521.636248 199.847649 
-L 521.636248 199.847649 
-L 440.813366 199.847649 
+    <path d="M 308.976011 130.513566 
+L 360.642385 130.513566 
+L 360.642385 130.513566 
+L 308.976011 130.513566 
 z
-" clip-path="url(#p99d841b9db)" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_9">
-    <path d="M 55.9425 126.353782 
-L 136.765382 126.353782 
-L 136.765382 46.531065 
-L 55.9425 46.531065 
+    <path d="M 62.94566 83.050254 
+L 114.612034 83.050254 
+L 114.612034 31.499687 
+L 62.94566 31.499687 
 z
-" clip-path="url(#p99d841b9db)" style="fill: url(#hca8840f86a); stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: url(#h31a69c13b1); stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_10">
-    <path d="M 248.377933 198.718825 
-L 329.200815 198.718825 
-L 329.200815 118.67078 
-L 248.377933 118.67078 
+    <path d="M 185.960836 129.784557 
+L 237.627209 129.784557 
+L 237.627209 78.08847 
+L 185.960836 78.08847 
 z
-" clip-path="url(#p99d841b9db)" style="fill: url(#hca8840f86a); stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: url(#h31a69c13b1); stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="patch_11">
-    <path d="M 440.813366 199.847649 
-L 521.636248 199.847649 
-L 521.636248 180.898285 
-L 440.813366 180.898285 
+    <path d="M 308.976011 130.513566 
+L 360.642385 130.513566 
+L 360.642385 118.275816 
+L 308.976011 118.275816 
 z
-" clip-path="url(#p99d841b9db)" style="fill: url(#hca8840f86a); stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" clip-path="url(#pa8a81e2e3f)" style="fill: url(#h31a69c13b1); stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
    </g>
    <g id="matplotlib.axis_1">
     <g id="xtick_1">
      <g id="line2d_1">
-      <path d="M 96.353941 225.2965 
-L 96.353941 7.2 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 88.778847 146.948771 
+L 88.778847 3.790155 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_2">
       <defs>
-       <path id="mf844ec89c8" d="M 0 0 
+       <path id="m70538b913d" d="M 0 0 
 L 0 -3.5 
-" style="stroke: #000000; stroke-width: 0.7"/>
+" style="stroke: #000000; stroke-width: 0.65"/>
       </defs>
       <g>
-       <use xlink:href="#mf844ec89c8" x="96.353941" y="225.2965" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m70538b913d" x="88.778847" y="146.948771" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_1">
       <!-- 单核顺序基线 -->
-      <g transform="translate(70.553941 235.616031) scale(0.086 -0.086)">
+      <g transform="translate(65.378847 156.633927) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-5355" d="M 1600 3800 
 L 1600 2975 
@@ -585,8 +585,8 @@ z
        <use xlink:href="#SimSun-57fa" transform="translate(400 0)"/>
        <use xlink:href="#SimSun-7ebf" transform="translate(500 0)"/>
       </g>
-      <!-- (串行 SMT, 1 核) -->
-      <g transform="translate(61.953941 245.109625) scale(0.086 -0.086)">
+      <!-- (串行 SMT, 1核) -->
+      <g transform="translate(59.528847 165.244396) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-28" d="M 2900 5025 
 Q 2325 4425 2037 3737 
@@ -885,26 +885,25 @@ z
        <use xlink:href="#SimSun-2c" transform="translate(450 0)"/>
        <use xlink:href="#SimSun-20" transform="translate(500 0)"/>
        <use xlink:href="#SimSun-31" transform="translate(550 0)"/>
-       <use xlink:href="#SimSun-20" transform="translate(600 0)"/>
-       <use xlink:href="#SimSun-6838" transform="translate(650 0)"/>
-       <use xlink:href="#SimSun-29" transform="translate(750 0)"/>
+       <use xlink:href="#SimSun-6838" transform="translate(600 0)"/>
+       <use xlink:href="#SimSun-29" transform="translate(700 0)"/>
       </g>
      </g>
     </g>
     <g id="xtick_2">
      <g id="line2d_3">
-      <path d="M 288.789374 225.2965 
-L 288.789374 7.2 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 211.794023 146.948771 
+L 211.794023 3.790155 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_4">
       <g>
-       <use xlink:href="#mf844ec89c8" x="288.789374" y="225.2965" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m70538b913d" x="211.794023" y="146.948771" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_2">
       <!-- 并行验签 + Block-STM -->
-      <g transform="translate(245.789374 235.582437) scale(0.086 -0.086)">
+      <g transform="translate(172.794023 156.603459) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-5e76" d="M 2575 3550 
 L 2575 1950 
@@ -1354,8 +1353,8 @@ z
        <use xlink:href="#SimSun-54" transform="translate(900 0)"/>
        <use xlink:href="#SimSun-4d" transform="translate(950 0)"/>
       </g>
-      <!-- (串行 SMT, 8 线程) -->
-      <g transform="translate(250.089374 245.035719) scale(0.086 -0.086)">
+      <!-- (串行 SMT, 8线程) -->
+      <g transform="translate(178.644023 165.177365) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-38" d="M 625 1125 
 Q 625 725 887 475 
@@ -1489,27 +1488,26 @@ z
        <use xlink:href="#SimSun-2c" transform="translate(450 0)"/>
        <use xlink:href="#SimSun-20" transform="translate(500 0)"/>
        <use xlink:href="#SimSun-38" transform="translate(550 0)"/>
-       <use xlink:href="#SimSun-20" transform="translate(600 0)"/>
-       <use xlink:href="#SimSun-7ebf" transform="translate(650 0)"/>
-       <use xlink:href="#SimSun-7a0b" transform="translate(750 0)"/>
-       <use xlink:href="#SimSun-29" transform="translate(850 0)"/>
+       <use xlink:href="#SimSun-7ebf" transform="translate(600 0)"/>
+       <use xlink:href="#SimSun-7a0b" transform="translate(700 0)"/>
+       <use xlink:href="#SimSun-29" transform="translate(800 0)"/>
       </g>
      </g>
     </g>
     <g id="xtick_3">
      <g id="line2d_5">
-      <path d="M 481.224807 225.2965 
-L 481.224807 7.2 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 334.809198 146.948771 
+L 334.809198 3.790155 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_6">
       <g>
-       <use xlink:href="#mf844ec89c8" x="481.224807" y="225.2965" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m70538b913d" x="334.809198" y="146.948771" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_3">
       <!-- 并行验签 + Block-STM -->
-      <g transform="translate(438.224807 235.582437) scale(0.086 -0.086)">
+      <g transform="translate(295.809198 156.603459) scale(0.078 -0.078)">
        <use xlink:href="#SimSun-5e76"/>
        <use xlink:href="#SimSun-884c" transform="translate(100 0)"/>
        <use xlink:href="#SimSun-9a8c" transform="translate(200 0)"/>
@@ -1527,8 +1525,8 @@ L 481.224807 7.2
        <use xlink:href="#SimSun-54" transform="translate(900 0)"/>
        <use xlink:href="#SimSun-4d" transform="translate(950 0)"/>
       </g>
-      <!-- + 8 路并行 CoW SMT (8 线程) -->
-      <g transform="translate(423.174807 244.874469) scale(0.086 -0.086)">
+      <!-- + 8路并行 CoW SMT -->
+      <g transform="translate(301.659198 164.994552) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-8def" d="M 3625 4025 
 Q 3875 3500 4325 3025 
@@ -1707,25 +1705,17 @@ z
        <use xlink:href="#SimSun-2b"/>
        <use xlink:href="#SimSun-20" transform="translate(50 0)"/>
        <use xlink:href="#SimSun-38" transform="translate(100 0)"/>
-       <use xlink:href="#SimSun-20" transform="translate(150 0)"/>
-       <use xlink:href="#SimSun-8def" transform="translate(200 0)"/>
-       <use xlink:href="#SimSun-5e76" transform="translate(300 0)"/>
-       <use xlink:href="#SimSun-884c" transform="translate(400 0)"/>
-       <use xlink:href="#SimSun-20" transform="translate(500 0)"/>
-       <use xlink:href="#SimSun-43" transform="translate(550 0)"/>
-       <use xlink:href="#SimSun-6f" transform="translate(600 0)"/>
-       <use xlink:href="#SimSun-57" transform="translate(650 0)"/>
-       <use xlink:href="#SimSun-20" transform="translate(700 0)"/>
-       <use xlink:href="#SimSun-53" transform="translate(750 0)"/>
-       <use xlink:href="#SimSun-4d" transform="translate(800 0)"/>
-       <use xlink:href="#SimSun-54" transform="translate(850 0)"/>
-       <use xlink:href="#SimSun-20" transform="translate(900 0)"/>
-       <use xlink:href="#SimSun-28" transform="translate(950 0)"/>
-       <use xlink:href="#SimSun-38" transform="translate(1000 0)"/>
-       <use xlink:href="#SimSun-20" transform="translate(1050 0)"/>
-       <use xlink:href="#SimSun-7ebf" transform="translate(1100 0)"/>
-       <use xlink:href="#SimSun-7a0b" transform="translate(1200 0)"/>
-       <use xlink:href="#SimSun-29" transform="translate(1300 0)"/>
+       <use xlink:href="#SimSun-8def" transform="translate(150 0)"/>
+       <use xlink:href="#SimSun-5e76" transform="translate(250 0)"/>
+       <use xlink:href="#SimSun-884c" transform="translate(350 0)"/>
+       <use xlink:href="#SimSun-20" transform="translate(450 0)"/>
+       <use xlink:href="#SimSun-43" transform="translate(500 0)"/>
+       <use xlink:href="#SimSun-6f" transform="translate(550 0)"/>
+       <use xlink:href="#SimSun-57" transform="translate(600 0)"/>
+       <use xlink:href="#SimSun-20" transform="translate(650 0)"/>
+       <use xlink:href="#SimSun-53" transform="translate(700 0)"/>
+       <use xlink:href="#SimSun-4d" transform="translate(750 0)"/>
+       <use xlink:href="#SimSun-54" transform="translate(800 0)"/>
       </g>
      </g>
     </g>
@@ -1733,23 +1723,23 @@ z
    <g id="matplotlib.axis_2">
     <g id="ytick_1">
      <g id="line2d_7">
-      <path d="M 32.657813 225.2965 
-L 544.920936 225.2965 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 29.731563 146.948771 
+L 414.769063 146.948771 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_8">
       <defs>
-       <path id="m902bfbf61e" d="M 0 0 
+       <path id="m64ccb6faa4" d="M 0 0 
 L 3.5 0 
-" style="stroke: #000000; stroke-width: 0.7"/>
+" style="stroke: #000000; stroke-width: 0.65"/>
       </defs>
       <g>
-       <use xlink:href="#m902bfbf61e" x="32.657813" y="225.2965" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m64ccb6faa4" x="29.731563" y="146.948771" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_4">
       <!-- 0 -->
-      <g transform="translate(24.557813 228.584781) scale(0.092 -0.092)">
+      <g transform="translate(22.331563 149.736662) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-30" d="M 1600 4225 
 Q 1250 4225 1012 3687 
@@ -1779,18 +1769,18 @@ z
     </g>
     <g id="ytick_2">
      <g id="line2d_9">
-      <path d="M 32.657813 181.54364 
-L 544.920936 181.54364 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 29.731563 118.692595 
+L 414.769063 118.692595 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_10">
       <g>
-       <use xlink:href="#m902bfbf61e" x="32.657813" y="181.54364" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m64ccb6faa4" x="29.731563" y="118.692595" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_5">
       <!-- 20 -->
-      <g transform="translate(19.957813 184.831921) scale(0.092 -0.092)">
+      <g transform="translate(18.431563 121.480486) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-32" d="M 2325 3325 
 Q 2325 3775 2125 4012 
@@ -1832,18 +1822,18 @@ z
     </g>
     <g id="ytick_3">
      <g id="line2d_11">
-      <path d="M 32.657813 137.79078 
-L 544.920936 137.79078 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 29.731563 90.436419 
+L 414.769063 90.436419 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_12">
       <g>
-       <use xlink:href="#m902bfbf61e" x="32.657813" y="137.79078" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m64ccb6faa4" x="29.731563" y="90.436419" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_6">
       <!-- 40 -->
-      <g transform="translate(19.957813 141.079061) scale(0.092 -0.092)">
+      <g transform="translate(18.431563 93.22431) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-34" d="M 2300 575 
 Q 2300 400 2400 325 
@@ -1881,18 +1871,18 @@ z
     </g>
     <g id="ytick_4">
      <g id="line2d_13">
-      <path d="M 32.657813 94.03792 
-L 544.920936 94.03792 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 29.731563 62.180243 
+L 414.769063 62.180243 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_14">
       <g>
-       <use xlink:href="#m902bfbf61e" x="32.657813" y="94.03792" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m64ccb6faa4" x="29.731563" y="62.180243" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_7">
       <!-- 60 -->
-      <g transform="translate(19.957813 97.326201) scale(0.092 -0.092)">
+      <g transform="translate(18.431563 64.968133) scale(0.078 -0.078)">
        <defs>
         <path id="SimSun-36" d="M 775 1800 
 Q 775 1050 1037 637 
@@ -1937,26 +1927,46 @@ z
     </g>
     <g id="ytick_5">
      <g id="line2d_15">
-      <path d="M 32.657813 50.28506 
-L 544.920936 50.28506 
-" clip-path="url(#p99d841b9db)" style="fill: none; stroke-dasharray: 0.6,0.99; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.6"/>
+      <path d="M 29.731563 33.924067 
+L 414.769063 33.924067 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
      </g>
      <g id="line2d_16">
       <g>
-       <use xlink:href="#m902bfbf61e" x="32.657813" y="50.28506" style="stroke: #000000; stroke-width: 0.7"/>
+       <use xlink:href="#m64ccb6faa4" x="29.731563" y="33.924067" style="stroke: #000000; stroke-width: 0.65"/>
       </g>
      </g>
      <g id="text_8">
       <!-- 80 -->
-      <g transform="translate(19.957813 53.573341) scale(0.092 -0.092)">
+      <g transform="translate(18.431563 36.711957) scale(0.078 -0.078)">
        <use xlink:href="#SimSun-38"/>
        <use xlink:href="#SimSun-30" transform="translate(50 0)"/>
       </g>
      </g>
     </g>
-    <g id="text_9">
+    <g id="ytick_6">
+     <g id="line2d_17">
+      <path d="M 29.731563 5.667891 
+L 414.769063 5.667891 
+" clip-path="url(#pa8a81e2e3f)" style="fill: none; stroke-dasharray: 0.55,0.9075; stroke-dashoffset: 0; stroke: #bdbdbd; stroke-opacity: 0.45; stroke-width: 0.55"/>
+     </g>
+     <g id="line2d_18">
+      <g>
+       <use xlink:href="#m64ccb6faa4" x="29.731563" y="5.667891" style="stroke: #000000; stroke-width: 0.65"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <!-- 100 -->
+      <g transform="translate(14.531563 8.455781) scale(0.078 -0.078)">
+       <use xlink:href="#SimSun-31"/>
+       <use xlink:href="#SimSun-30" transform="translate(50 0)"/>
+       <use xlink:href="#SimSun-30" transform="translate(100 0)"/>
+      </g>
+     </g>
+    </g>
+    <g id="text_10">
      <!-- 区块验证耗时 (ms) -->
-     <g transform="translate(14.733203 156.62325) rotate(-90) scale(0.095 -0.095)">
+     <g transform="translate(9.461641 110.644463) rotate(-90) scale(0.083 -0.083)">
       <defs>
        <path id="SimSun-533a" d="M 2025 3850 
 Q 2700 3350 3525 2575 
@@ -2388,28 +2398,28 @@ z
     </g>
    </g>
    <g id="patch_12">
-    <path d="M 32.657813 225.2965 
-L 32.657813 7.2 
-" style="fill: none; stroke: #222222; stroke-width: 0.75; stroke-linejoin: miter; stroke-linecap: square"/>
+    <path d="M 29.731563 146.948771 
+L 29.731563 3.790155 
+" style="fill: none; stroke: #222222; stroke-width: 0.7; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="patch_13">
-    <path d="M 544.920936 225.2965 
-L 544.920936 7.2 
-" style="fill: none; stroke: #222222; stroke-width: 0.75; stroke-linejoin: miter; stroke-linecap: square"/>
+    <path d="M 414.769063 146.948771 
+L 414.769063 3.790155 
+" style="fill: none; stroke: #222222; stroke-width: 0.7; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="patch_14">
-    <path d="M 32.657813 225.2965 
-L 544.920936 225.2965 
-" style="fill: none; stroke: #222222; stroke-width: 0.75; stroke-linejoin: miter; stroke-linecap: square"/>
+    <path d="M 29.731562 146.948771 
+L 414.769063 146.948771 
+" style="fill: none; stroke: #222222; stroke-width: 0.7; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="patch_15">
-    <path d="M 32.657813 7.2 
-L 544.920936 7.2 
-" style="fill: none; stroke: #222222; stroke-width: 0.75; stroke-linejoin: miter; stroke-linecap: square"/>
+    <path d="M 29.731562 3.790155 
+L 414.769063 3.790155 
+" style="fill: none; stroke: #222222; stroke-width: 0.7; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
-   <g id="text_10">
-    <!-- 81.7 ms (1.00x) -->
-    <g style="fill: #1a1a1a" transform="translate(63.353941 40.925311) scale(0.088 -0.088)">
+   <g id="text_11">
+    <!-- 81.7 ms (1.00×) -->
+    <g style="fill: #1a1a1a" transform="translate(56.778847 27.580762) scale(0.08 -0.08)">
      <defs>
       <path id="SimSun-2e" d="M 800 25 
 Q 650 25 537 125 
@@ -2442,75 +2452,19 @@ L 2825 4375
 L 2825 4200 
 z
 " transform="scale(0.015625)"/>
-      <path id="SimSun-78" d="M 1675 1825 
-L 2125 2500 
-Q 2200 2600 2187 2675 
-Q 2175 2750 2000 2750 
-L 1850 2750 
-L 1850 2900 
-L 2825 2900 
-L 2825 2750 
-L 2700 2750 
-Q 2650 2750 2575 2737 
-Q 2500 2725 2450 2650 
-L 1775 1650 
-L 2475 500 
-Q 2550 375 2662 312 
-Q 2775 250 2825 250 
-L 2925 250 
-L 2925 100 
-L 1825 100 
-L 1825 250 
-L 1975 250 
-Q 2125 250 2137 325 
-Q 2150 400 2100 500 
-L 1575 1350 
-L 975 475 
-Q 950 350 987 300 
-Q 1025 250 1125 250 
-L 1200 250 
-L 1200 100 
-L 225 100 
-L 225 250 
-L 375 250 
-Q 475 250 600 325 
-Q 725 400 800 550 
-L 1450 1525 
-L 800 2575 
-Q 775 2625 700 2687 
-Q 625 2750 500 2750 
-L 375 2750 
-L 375 2900 
-L 1450 2900 
-L 1450 2750 
-L 1375 2750 
-Q 1250 2750 1225 2675 
-Q 1200 2600 1250 2500 
-L 1675 1825 
-z
-M 600 250 
-L 600 250 
-z
-M 825 250 
-L 825 250 
-z
-M 2525 2750 
-L 2525 2750 
-z
-M 2300 2750 
-L 2300 2750 
-z
-M 2250 250 
-L 2250 250 
-z
-M 2625 250 
-L 2625 250 
-z
-M 1100 2750 
-L 1100 2750 
-z
-M 700 2750 
-L 700 2750 
+      <path id="SimSun-d7" d="M 1350 4325 
+L 3150 2525 
+L 4875 4325 
+L 5100 4125 
+L 3350 2325 
+L 5150 550 
+L 4925 325 
+L 3150 2125 
+L 1350 325 
+L 1150 525 
+L 2950 2325 
+L 1150 4125 
+L 1350 4325 
 z
 " transform="scale(0.015625)"/>
      </defs>
@@ -2527,21 +2481,21 @@ z
      <use xlink:href="#SimSun-2e" transform="translate(500 0)"/>
      <use xlink:href="#SimSun-30" transform="translate(550 0)"/>
      <use xlink:href="#SimSun-30" transform="translate(600 0)"/>
-     <use xlink:href="#SimSun-78" transform="translate(650 0)"/>
-     <use xlink:href="#SimSun-29" transform="translate(700 0)"/>
+     <use xlink:href="#SimSun-d7" transform="translate(650 0)"/>
+     <use xlink:href="#SimSun-29" transform="translate(750 0)"/>
     </g>
    </g>
-   <g id="text_11">
+   <g id="text_12">
     <g id="patch_16">
-     <path d="M 79.583941 90.903049 
-L 113.123941 90.903049 
-L 113.123941 81.981799 
-L 79.583941 81.981799 
+     <path d="M 73.090847 61.284846 
+L 104.466847 61.284846 
+L 104.466847 53.265096 
+L 73.090847 53.265096 
 z
-" style="fill: #9e3b33; opacity: 0.85"/>
+" style="fill: #9e3b33; opacity: 0.88"/>
     </g>
     <!-- SMT 36.5 -->
-    <g style="fill: #ffffff" transform="translate(80.753941 88.72758) scale(0.078 -0.078)">
+    <g style="fill: #ffffff" transform="translate(73.978847 59.442939) scale(0.074 -0.074)">
      <defs>
       <path id="SimSun-33" d="M 2800 1250 
 Q 2800 775 2450 412 
@@ -2625,9 +2579,9 @@ z
      <use xlink:href="#SimSun-35" transform="translate(350 0)"/>
     </g>
    </g>
-   <g id="text_12">
+   <g id="text_13">
     <!-- Sig 44.0 -->
-    <g style="fill: #ffffff" transform="translate(80.753941 179.473357) scale(0.078 -0.078)">
+    <g style="fill: #ffffff" transform="translate(73.978847 118.038534) scale(0.074 -0.074)">
      <defs>
       <path id="SimSun-69" d="M 1425 2525 
 Q 1425 2625 1375 2687 
@@ -2740,9 +2694,9 @@ z
      <use xlink:href="#SimSun-30" transform="translate(350 0)"/>
     </g>
    </g>
-   <g id="text_13">
-    <!-- 48.7 ms (1.68x) -->
-    <g style="fill: #1a1a1a" transform="translate(255.789374 113.065027) scale(0.088 -0.088)">
+   <g id="text_14">
+    <!-- 48.7 ms (1.68×) -->
+    <g style="fill: #1a1a1a" transform="translate(179.794023 74.169545) scale(0.08 -0.08)">
      <use xlink:href="#SimSun-34"/>
      <use xlink:href="#SimSun-38" transform="translate(50 0)"/>
      <use xlink:href="#SimSun-2e" transform="translate(100 0)"/>
@@ -2756,21 +2710,21 @@ z
      <use xlink:href="#SimSun-2e" transform="translate(500 0)"/>
      <use xlink:href="#SimSun-36" transform="translate(550 0)"/>
      <use xlink:href="#SimSun-38" transform="translate(600 0)"/>
-     <use xlink:href="#SimSun-78" transform="translate(650 0)"/>
-     <use xlink:href="#SimSun-29" transform="translate(700 0)"/>
+     <use xlink:href="#SimSun-d7" transform="translate(650 0)"/>
+     <use xlink:href="#SimSun-29" transform="translate(750 0)"/>
     </g>
    </g>
-   <g id="text_14">
+   <g id="text_15">
     <g id="patch_17">
-     <path d="M 272.019374 163.155428 
-L 305.559374 163.155428 
-L 305.559374 154.234178 
-L 272.019374 154.234178 
+     <path d="M 196.106023 107.946388 
+L 227.482023 107.946388 
+L 227.482023 99.926638 
+L 196.106023 99.926638 
 z
-" style="fill: #9e3b33; opacity: 0.85"/>
+" style="fill: #9e3b33; opacity: 0.88"/>
     </g>
     <!-- SMT 36.6 -->
-    <g style="fill: #ffffff" transform="translate(273.189374 160.979959) scale(0.078 -0.078)">
+    <g style="fill: #ffffff" transform="translate(196.994023 106.104482) scale(0.074 -0.074)">
      <use xlink:href="#SimSun-53"/>
      <use xlink:href="#SimSun-4d" transform="translate(50 0)"/>
      <use xlink:href="#SimSun-54" transform="translate(100 0)"/>
@@ -2781,22 +2735,18 @@ z
      <use xlink:href="#SimSun-36" transform="translate(350 0)"/>
     </g>
    </g>
-   <g id="text_15">
-    <!-- Sig 11.0 -->
-    <g style="fill: #ffffff" transform="translate(273.189374 215.47868) scale(0.078 -0.078)">
-     <use xlink:href="#SimSun-53"/>
-     <use xlink:href="#SimSun-69" transform="translate(50 0)"/>
-     <use xlink:href="#SimSun-67" transform="translate(100 0)"/>
-     <use xlink:href="#SimSun-20" transform="translate(150 0)"/>
-     <use xlink:href="#SimSun-31" transform="translate(200 0)"/>
-     <use xlink:href="#SimSun-31" transform="translate(250 0)"/>
-     <use xlink:href="#SimSun-2e" transform="translate(300 0)"/>
-     <use xlink:href="#SimSun-30" transform="translate(350 0)"/>
+   <g id="text_16">
+    <!-- 11.0 -->
+    <g style="fill: #ffffff" transform="translate(204.794023 141.202967) scale(0.07 -0.07)">
+     <use xlink:href="#SimSun-31"/>
+     <use xlink:href="#SimSun-31" transform="translate(50 0)"/>
+     <use xlink:href="#SimSun-2e" transform="translate(100 0)"/>
+     <use xlink:href="#SimSun-30" transform="translate(150 0)"/>
     </g>
    </g>
-   <g id="text_16">
-    <!-- 20.3 ms (4.03x) -->
-    <g style="fill: #1a1a1a" transform="translate(448.224807 175.292532) scale(0.088 -0.088)">
+   <g id="text_17">
+    <!-- 20.3 ms (4.03×) -->
+    <g style="fill: #1a1a1a" transform="translate(302.809198 114.356891) scale(0.08 -0.08)">
      <use xlink:href="#SimSun-32"/>
      <use xlink:href="#SimSun-30" transform="translate(50 0)"/>
      <use xlink:href="#SimSun-2e" transform="translate(100 0)"/>
@@ -2810,21 +2760,13 @@ z
      <use xlink:href="#SimSun-2e" transform="translate(500 0)"/>
      <use xlink:href="#SimSun-30" transform="translate(550 0)"/>
      <use xlink:href="#SimSun-33" transform="translate(600 0)"/>
-     <use xlink:href="#SimSun-78" transform="translate(650 0)"/>
-     <use xlink:href="#SimSun-29" transform="translate(700 0)"/>
+     <use xlink:href="#SimSun-d7" transform="translate(650 0)"/>
+     <use xlink:href="#SimSun-29" transform="translate(750 0)"/>
     </g>
    </g>
-   <g id="text_17">
-    <g id="patch_18">
-     <path d="M 466.404807 194.833592 
-L 496.044807 194.833592 
-L 496.044807 185.912342 
-L 466.404807 185.912342 
-z
-" style="fill: #9e3b33; opacity: 0.85"/>
-    </g>
+   <g id="text_18">
     <!-- SMT 8.7 -->
-    <g style="fill: #ffffff" transform="translate(467.574807 192.658123) scale(0.078 -0.078)">
+    <g style="fill: #9e3b33" transform="translate(366.793144 126.504066) scale(0.072 -0.072)">
      <use xlink:href="#SimSun-53"/>
      <use xlink:href="#SimSun-4d" transform="translate(50 0)"/>
      <use xlink:href="#SimSun-54" transform="translate(100 0)"/>
@@ -2834,44 +2776,40 @@ z
      <use xlink:href="#SimSun-37" transform="translate(300 0)"/>
     </g>
    </g>
-   <g id="text_18">
-    <!-- Sig 11.6 -->
-    <g style="fill: #ffffff" transform="translate(465.624807 214.826762) scale(0.078 -0.078)">
-     <use xlink:href="#SimSun-53"/>
-     <use xlink:href="#SimSun-69" transform="translate(50 0)"/>
-     <use xlink:href="#SimSun-67" transform="translate(100 0)"/>
-     <use xlink:href="#SimSun-20" transform="translate(150 0)"/>
-     <use xlink:href="#SimSun-31" transform="translate(200 0)"/>
-     <use xlink:href="#SimSun-31" transform="translate(250 0)"/>
-     <use xlink:href="#SimSun-2e" transform="translate(300 0)"/>
-     <use xlink:href="#SimSun-36" transform="translate(350 0)"/>
+   <g id="text_19">
+    <!-- 11.6 -->
+    <g style="fill: #ffffff" transform="translate(327.809198 140.78195) scale(0.07 -0.07)">
+     <use xlink:href="#SimSun-31"/>
+     <use xlink:href="#SimSun-31" transform="translate(50 0)"/>
+     <use xlink:href="#SimSun-2e" transform="translate(100 0)"/>
+     <use xlink:href="#SimSun-36" transform="translate(150 0)"/>
     </g>
    </g>
    <g id="legend_1">
-    <g id="patch_19">
-     <path d="M 412.950936 50.022813 
-L 539.110936 50.022813 
-Q 540.770936 50.022813 540.770936 48.362813 
-L 540.770936 13.01 
-Q 540.770936 11.35 539.110936 11.35 
-L 412.950936 11.35 
-Q 411.290936 11.35 411.290936 13.01 
-L 411.290936 48.362813 
-Q 411.290936 50.022813 412.950936 50.022813 
+    <g id="patch_18">
+     <path d="M 297.729062 43.001405 
+L 409.449063 43.001405 
+Q 410.969063 43.001405 410.969063 41.481405 
+L 410.969063 9.110155 
+Q 410.969063 7.590155 409.449063 7.590155 
+L 297.729062 7.590155 
+Q 296.209063 7.590155 296.209063 9.110155 
+L 296.209063 41.481405 
+Q 296.209063 43.001405 297.729062 43.001405 
 z
 " style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
     </g>
-    <g id="patch_20">
-     <path d="M 414.610936 21.446172 
-L 431.210936 21.446172 
-L 431.210936 15.636172 
-L 414.610936 15.636172 
+    <g id="patch_19">
+     <path d="M 299.249063 16.834842 
+L 314.449063 16.834842 
+L 314.449063 11.514842 
+L 299.249063 11.514842 
 z
-" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" style="fill: #2b4c7e; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
     </g>
-    <g id="text_19">
+    <g id="text_20">
      <!-- Stage 1: ECDSA 验签 -->
-     <g transform="translate(437.850936 21.446172) scale(0.083 -0.083)">
+     <g transform="translate(320.529063 16.834842) scale(0.076 -0.076)">
       <defs>
        <path id="SimSun-74" d="M 1500 900 
 Q 1500 550 1625 425 
@@ -3122,17 +3060,17 @@ z
       <use xlink:href="#SimSun-7b7e" transform="translate(850 0)"/>
      </g>
     </g>
-    <g id="patch_21">
-     <path d="M 414.610936 33.539531 
-L 431.210936 33.539531 
-L 431.210936 27.729531 
-L 414.610936 27.729531 
+    <g id="patch_20">
+     <path d="M 299.249063 27.90828 
+L 314.449063 27.90828 
+L 314.449063 22.58828 
+L 299.249063 22.58828 
 z
-" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" style="fill: #b07d2b; stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
     </g>
-    <g id="text_20">
+    <g id="text_21">
      <!-- Stage 2: 事务执行 -->
-     <g transform="translate(437.850936 33.539531) scale(0.083 -0.083)">
+     <g transform="translate(320.529063 27.90828) scale(0.076 -0.076)">
       <defs>
        <path id="SimSun-4e8b" d="M 5025 975 
 Q 5025 850 5050 450 
@@ -3378,17 +3316,17 @@ z
       <use xlink:href="#SimSun-884c" transform="translate(750 0)"/>
      </g>
     </g>
-    <g id="patch_22">
-     <path d="M 414.610936 45.600469 
-L 431.210936 45.600469 
-L 431.210936 39.790469 
-L 414.610936 39.790469 
+    <g id="patch_21">
+     <path d="M 299.249063 38.95203 
+L 314.449063 38.95203 
+L 314.449063 33.63203 
+L 299.249063 33.63203 
 z
-" style="fill: url(#hca8840f86a); stroke: #1a1a1a; stroke-width: 0.65; stroke-linejoin: miter"/>
+" style="fill: url(#h31a69c13b1); stroke: #1a1a1a; stroke-width: 0.6; stroke-linejoin: miter"/>
     </g>
-    <g id="text_21">
-     <!-- Stage 3: 256 层 SMT 提交 -->
-     <g transform="translate(437.850936 45.600469) scale(0.083 -0.083)">
+    <g id="text_22">
+     <!-- Stage 3: 256层 SMT 提交 -->
+     <g transform="translate(320.529063 38.95203) scale(0.076 -0.076)">
       <defs>
        <path id="SimSun-5c42" d="M 2075 2775 
 L 4775 2775 
@@ -3603,27 +3541,26 @@ z
       <use xlink:href="#SimSun-32" transform="translate(450 0)"/>
       <use xlink:href="#SimSun-35" transform="translate(500 0)"/>
       <use xlink:href="#SimSun-36" transform="translate(550 0)"/>
-      <use xlink:href="#SimSun-20" transform="translate(600 0)"/>
-      <use xlink:href="#SimSun-5c42" transform="translate(650 0)"/>
-      <use xlink:href="#SimSun-20" transform="translate(750 0)"/>
-      <use xlink:href="#SimSun-53" transform="translate(800 0)"/>
-      <use xlink:href="#SimSun-4d" transform="translate(850 0)"/>
-      <use xlink:href="#SimSun-54" transform="translate(900 0)"/>
-      <use xlink:href="#SimSun-20" transform="translate(950 0)"/>
-      <use xlink:href="#SimSun-63d0" transform="translate(1000 0)"/>
-      <use xlink:href="#SimSun-4ea4" transform="translate(1100 0)"/>
+      <use xlink:href="#SimSun-5c42" transform="translate(600 0)"/>
+      <use xlink:href="#SimSun-20" transform="translate(700 0)"/>
+      <use xlink:href="#SimSun-53" transform="translate(750 0)"/>
+      <use xlink:href="#SimSun-4d" transform="translate(800 0)"/>
+      <use xlink:href="#SimSun-54" transform="translate(850 0)"/>
+      <use xlink:href="#SimSun-20" transform="translate(900 0)"/>
+      <use xlink:href="#SimSun-63d0" transform="translate(950 0)"/>
+      <use xlink:href="#SimSun-4ea4" transform="translate(1050 0)"/>
      </g>
     </g>
    </g>
   </g>
  </g>
  <defs>
-  <clipPath id="p99d841b9db">
-   <rect x="32.657813" y="7.2" width="512.263123" height="218.0965"/>
+  <clipPath id="pa8a81e2e3f">
+   <rect x="29.731563" y="3.790155" width="385.0375" height="143.158616"/>
   </clipPath>
  </defs>
  <defs>
-  <pattern id="hca8840f86a" patternUnits="userSpaceOnUse" x="0" y="0" width="72" height="72">
+  <pattern id="h31a69c13b1" patternUnits="userSpaceOnUse" x="0" y="0" width="72" height="72">
    <rect x="0" y="0" width="73" height="73" fill="#9e3b33"/>
    <path d="M -36 36 
 L 36 -36 
