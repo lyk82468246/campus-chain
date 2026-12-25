@@ -186,7 +186,7 @@ func cmdSend(args []string) error {
 		var acc struct {
 			Nonce uint64 `json:"nonce"`
 		}
-		if err := httpGETJSON(*rpc+"/accounts/"+kp.Address().String(), &acc); err != nil {
+		if err := httpGETJSON(strings.TrimRight(*rpc, "/")+"/accounts/"+kp.Address().String(), &acc); err != nil {
 			return err
 		}
 		nonce = acc.Nonce
@@ -196,7 +196,7 @@ func cmdSend(args []string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.Post(strings.TrimRight(*rpc, "/")+"/tx", "application/octet-stream", bytes.NewReader(tx.MarshalBinary()))
+	resp, err := rpcClient.Post(strings.TrimRight(*rpc, "/")+"/tx", "application/octet-stream", bytes.NewReader(tx.MarshalBinary()))
 	if err != nil {
 		return err
 	}
@@ -217,7 +217,7 @@ func cmdMine(args []string) error {
 	if *addr == "" {
 		return errors.New("--address is required")
 	}
-	return postAndPrint(*rpc+"/mine", map[string]string{"miner": *addr})
+	return postAndPrint(strings.TrimRight(*rpc, "/")+"/mine", map[string]string{"miner": *addr})
 }
 
 func cmdBalance(args []string) error {
@@ -347,8 +347,10 @@ func cmdBench(args []string) error {
 	return demo.RunAblationBenchmarks(*jsonOut)
 }
 
+var rpcClient = &http.Client{Timeout: 60 * time.Second}
+
 func httpGETJSON(url string, target any) error {
-	resp, err := http.Get(url)
+	resp, err := rpcClient.Get(url)
 	if err != nil {
 		return err
 	}
@@ -361,7 +363,7 @@ func httpGETJSON(url string, target any) error {
 }
 
 func getAndPrint(url string) error {
-	resp, err := http.Get(url)
+	resp, err := rpcClient.Get(url)
 	if err != nil {
 		return err
 	}
@@ -380,7 +382,7 @@ func postAndPrint(url string, payload any) error {
 		b, _ := json.Marshal(payload)
 		bodyReader = bytes.NewReader(b)
 	}
-	resp, err := http.Post(url, "application/json", bodyReader)
+	resp, err := rpcClient.Post(url, "application/json", bodyReader)
 	if err != nil {
 		return err
 	}

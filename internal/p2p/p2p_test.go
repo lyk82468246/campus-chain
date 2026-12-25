@@ -1,8 +1,12 @@
 package p2p
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"math/rand"
+	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +14,7 @@ import (
 	"campus-chain/internal/consensus"
 	"campus-chain/internal/core"
 	"campus-chain/internal/crypto"
+	"campus-chain/internal/state"
 )
 
 func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, msg string) {
@@ -269,4 +274,172 @@ func TestCompactBlockFallbackToFullBlockOnCorruption(t *testing.T) {
 	waitUntil(t, 3*time.Second, func() bool {
 		return bc2.Height() == 2 && bc2.Account(bob.Address()).Balance == 1500
 	}, "BIP-152 fallback to full block")
+}
+
+func TestSimultaneousBidirectionalConnectSurvives(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	alice, _ := crypto.GenerateKeyPair()
+
+	for round := 0; round < 5; round++ {
+		bc1, _ := chain.New(chain.Config{Params: params})
+		bc2, _ := chain.New(chain.Config{Params: params})
+		n1, err := NewNode(bc1, NodeConfig{P2PAddr: "127.0.0.1:0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n2, err := NewNode(bc2, NodeConfig{P2PAddr: "127.0.0.1:0"})
+		if err != nil {
+			n1.Close()
+			t.Fatal(err)
+		}
+
+		// Launch simultaneous mutual Connect() at the exact same instant.
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_ = n1.Connect(n2.P2PAddr())
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_ = n2.Connect(n1.P2PAddr())
+		}()
+		close(start)
+		wg.Wait()
+
+		// Deterministic tie-breaker must leave exactly 1 surviving connection between n1 and n2.
+		waitUntil(t, 2*time.Second, func() bool {
+			return len(n1.Peers()) == 1 && len(n2.Peers()) == 1
+		}, "simultaneous connect must converge to 1 surviving peer each")
+
+		if _, _, _, err := n1.MineAndBroadcast(context.Background(), alice.Address()); err != nil {
+			n1.Close()
+			n2.Close()
+			t.Fatalf("round %d mine failed: %v", round, err)
+		}
+		waitUntil(t, 3*time.Second, func() bool {
+			return bc2.Height() == 1 && bc2.TipHeader().Hash() == bc1.TipHeader().Hash()
+		}, "block sync over surviving simultaneous-connect link")
+
+		n1.Close()
+		n2.Close()
+	}
+}
+
+func TestAllBinaryDecodersNeverPanicOnCorruptInputs(t *testing.T) {
+	rng := rand.New(rand.NewSource(20261225))
+	interestingLens := []int{0, 1, 2, 4, 5, 11, 12, 32, 34, 36, 45, 46, 115, 116, 119, 120, 167, 168, 287, 288, 300, 1024}
+
+	feedAll := func(buf []byte) {
+		_, _ = core.DecodeHeader(buf)
+		_, _, _ = core.UnmarshalTransaction(buf)
+		_, _ = core.UnmarshalBlock(buf)
+		_, _ = core.UnmarshalMerkleProof(buf)
+		_, _ = state.UnmarshalStateProof(buf)
+		_, _ = UnmarshalVersion(buf)
+		_, _ = DecodeInv(buf)
+		_, _ = DecodeHashes(buf)
+		_, _ = DecodeHeaders(buf)
+		_, _ = UnmarshalTxProofResp(buf)
+		_, _ = UnmarshalStateProofResp(buf)
+		_, _ = UnmarshalCompactBlock(buf)
+		_, _ = UnmarshalGetBlockTxn(buf)
+		_, _ = UnmarshalBlockTxn(buf)
+		_, _, _ = ReadFrame(bytes.NewReader(buf))
+	}
+
+	// 1. All-0xFF (huge uint32/uint16 length fields) and all-0x00 at boundary lengths.
+	for _, n := range interestingLens {
+		zeros := make([]byte, n)
+		ones := bytes.Repeat([]byte{0xFF}, n)
+		feedAll(zeros)
+		feedAll(ones)
+	}
+
+	// 2. 1,500 random corrupt/truncated buffers across all binary decoders.
+	for i := 0; i < 1500; i++ {
+		sz := rng.Intn(600)
+		buf := make([]byte, sz)
+		for j := range buf {
+			buf[j] = byte(rng.Intn(256))
+		}
+		feedAll(buf)
+	}
+
+	// 3. Send malformed oversized/garbage frames over raw TCP to a live Node and verify it stays healthy.
+	params := consensus.DefaultParams()
+	params.FixedDifficulty = true
+	bc, _ := chain.New(chain.Config{Params: params})
+	node, err := NewNode(bc, NodeConfig{P2PAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+
+	for _, junk := range [][]byte{
+		{0xFF, 0xFF, 0xFF, 0xFF, MsgVersion, 0x01, 0x02}, // claims 4 GiB frame (> MaxFrameBytes)
+		{0x05, 0x00, 0x00, 0x00, MsgVersion, 0xde, 0xad}, // truncated Version
+		{0x00, 0x00, 0x00, 0x00, 0xFE},                   // unknown message type
+	} {
+		c, err := net.DialTimeout("tcp", node.P2PAddr(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = c.Write(junk)
+		_ = c.Close()
+	}
+
+	// Honest SPV light client must still connect & sync cleanly after garbage-frame attacks.
+	lc := NewLightClient(params)
+	if _, err := lc.SyncHeaders(node.P2PAddr()); err != nil {
+		t.Fatalf("node unhealthy after malformed TCP inputs: %v", err)
+	}
+}
+
+func TestLongChainOver256BlocksSyncsInMultipleBatches(t *testing.T) {
+	params := consensus.DefaultParams()
+	params.GenesisBits = consensus.MaxTargetBits // easy deterministic target for fast 270-block mining
+	params.FixedDifficulty = true
+
+	bc1, _ := chain.New(chain.Config{Params: params})
+	alice, _ := crypto.GenerateKeyPair()
+
+	const targetHeight = 270
+	for h := 0; h < targetHeight; h++ {
+		if _, _, _, err := bc1.MineBlock(context.Background(), alice.Address(), 4); err != nil {
+			t.Fatalf("mine block %d failed: %v", h+1, err)
+		}
+	}
+	if bc1.Height() != targetHeight {
+		t.Fatalf("expected bc1 height %d, got %d", targetHeight, bc1.Height())
+	}
+
+	n1, err := NewNode(bc1, NodeConfig{P2PAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n1.Close()
+
+	// Fresh full node must catch up across the 256-header batch boundary automatically.
+	bc2, _ := chain.New(chain.Config{Params: params})
+	n2, err := NewNode(bc2, NodeConfig{P2PAddr: "127.0.0.1:0", SeedPeers: []string{n1.P2PAddr()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n2.Close()
+
+	waitUntil(t, 15*time.Second, func() bool {
+		return bc2.Height() == targetHeight && bc2.TipHeader().Hash() == bc1.TipHeader().Hash()
+	}, "full node >256-block multi-batch catch-up")
+
+	// Fresh SPV light client must also sync all 270 headers across 2 batches.
+	lc := NewLightClient(params)
+	added, err := lc.SyncHeaders(n1.P2PAddr())
+	if err != nil || added != targetHeight || lc.Height() != targetHeight || lc.TipHeader().Hash() != bc1.TipHeader().Hash() {
+		t.Fatalf("light client >256-header sync failed: added=%d height=%d err=%v", added, lc.Height(), err)
+	}
 }

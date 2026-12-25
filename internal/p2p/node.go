@@ -22,9 +22,28 @@ import (
 )
 
 type peerConn struct {
-	addr    string
-	conn    net.Conn
-	writeMu sync.Mutex
+	addr         string
+	conn         net.Conn
+	inbound      bool
+	writeMu      sync.Mutex
+	batchMu      sync.Mutex
+	lastBatchTip crypto.Hash
+}
+
+func (p *peerConn) setLastBatchTip(h crypto.Hash) {
+	p.batchMu.Lock()
+	p.lastBatchTip = h
+	p.batchMu.Unlock()
+}
+
+func (p *peerConn) consumeBatchTip(h crypto.Hash) bool {
+	p.batchMu.Lock()
+	defer p.batchMu.Unlock()
+	if !p.lastBatchTip.IsZero() && p.lastBatchTip == h {
+		p.lastBatchTip = crypto.ZeroHash
+		return true
+	}
+	return false
 }
 
 func (p *peerConn) send(msgType byte, payload []byte) error {
@@ -261,7 +280,7 @@ func (n *Node) handleInbound(conn net.Conn) {
 		_ = conn.Close()
 		return
 	}
-	pc := &peerConn{addr: remoteVer.ListenAddr, conn: conn}
+	pc := &peerConn{addr: remoteVer.ListenAddr, conn: conn, inbound: true}
 	if pc.addr == "" {
 		pc.addr = conn.RemoteAddr().String()
 	}
@@ -320,6 +339,23 @@ func (n *Node) registerPeer(pc *peerConn, remoteVer VersionMsg, sendVerAck bool)
 		return
 	}
 	oldPeer := n.peers[pc.addr]
+	if oldPeer != nil && oldPeer.inbound != pc.inbound {
+		// Deterministic simultaneous-connect tie-breaker:
+		// Keep the socket initiated by the lexicographically smaller P2P address
+		// (outbound when n.p2pAddr < pc.addr; inbound when n.p2pAddr > pc.addr).
+		// Both peers independently agree on the exact same surviving TCP connection.
+		preferNew := (n.p2pAddr < pc.addr && !pc.inbound) || (n.p2pAddr > pc.addr && pc.inbound)
+		if !preferNew {
+			n.peerMu.Unlock()
+			if sendVerAck {
+				_ = pc.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				_ = WriteFrame(pc.conn, MsgVerAck, nil)
+				pc.writeMu.Unlock()
+			}
+			_ = pc.conn.Close()
+			return
+		}
+	}
 	n.peers[pc.addr] = pc
 	n.knownPeers[pc.addr] = struct{}{}
 	n.wg.Add(1) // tracked atomically under peerMu while !closed -> cannot race with Close().wg.Wait()
@@ -442,7 +478,12 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 		}
 		if err == nil && adopted {
 			n.broadcastInv([]InvItem{{Type: InvBlock, Hash: blk.Hash()}}, pc.addr)
-			_ = pc.send(MsgGetMempool, nil)
+			if pc.consumeBatchTip(blk.Hash()) {
+				// Event-driven continuation for >256-block catch-up (zero hardcoded sleeps).
+				_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+			} else {
+				_ = pc.send(MsgGetMempool, nil)
+			}
 		}
 
 	case MsgTx:
@@ -483,18 +524,17 @@ func (n *Node) dispatch(pc *peerConn, msgType byte, payload []byte) {
 				need = append(need, InvItem{Type: InvBlock, Hash: hash})
 			}
 		}
+		if len(headers) == 256 {
+			if len(need) > 0 {
+				// Record the last block hash in this 256-header batch; once downloaded & adopted,
+				// MsgBlock automatically triggers the next GetHeaders batch without fixed sleeps.
+				pc.setLastBatchTip(need[len(need)-1].Hash)
+			} else {
+				_ = pc.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
+			}
+		}
 		if len(need) > 0 {
 			_ = pc.send(MsgGetData, EncodeInv(need))
-		}
-		// If the peer returned a full 256-header batch, schedule a follow-up GetHeaders
-		// request so nodes >256 blocks behind catch up completely in one sync cycle.
-		if len(headers) == 256 {
-			go func(peer *peerConn) {
-				time.Sleep(80 * time.Millisecond)
-				if !n.closed.Load() {
-					_ = peer.send(MsgGetHeaders, EncodeHashes(n.bc.BlockLocator()))
-				}
-			}(pc)
 		}
 
 	case MsgGetMempool:

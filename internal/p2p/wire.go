@@ -304,7 +304,7 @@ func UnmarshalTxProofResp(b []byte) (TxProofResp, error) {
 	off := 1 + core.HeaderSize
 	txLen := int(binary.LittleEndian.Uint32(b[off : off+4]))
 	off += 4
-	if off+txLen+4 > len(b) {
+	if txLen != core.TxSize || off+txLen+4 > len(b) {
 		return TxProofResp{}, errors.New("tx proof tx truncated")
 	}
 	tx, n, err := core.UnmarshalTransaction(b[off : off+txLen])
@@ -314,7 +314,7 @@ func UnmarshalTxProofResp(b []byte) (TxProofResp, error) {
 	off += txLen
 	pLen := int(binary.LittleEndian.Uint32(b[off : off+4]))
 	off += 4
-	if off+pLen != len(b) {
+	if pLen > MaxFrameBytes || off+pLen != len(b) {
 		return TxProofResp{}, errors.New("tx proof body truncated")
 	}
 	proof, err := core.UnmarshalMerkleProof(b[off:])
@@ -369,7 +369,7 @@ func UnmarshalStateProofResp(b []byte) (StateProofResp, error) {
 	off += 16
 	pLen := int(binary.LittleEndian.Uint32(b[off : off+4]))
 	off += 4
-	if off+pLen != len(b) {
+	if pLen > MaxFrameBytes || off+pLen != len(b) {
 		return StateProofResp{}, errors.New("state proof length mismatch")
 	}
 	proof, err := state.UnmarshalStateProof(b[off:])

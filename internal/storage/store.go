@@ -191,7 +191,7 @@ func (s *Store) LoadMempool() ([]core.Transaction, error) {
 		return nil, errors.New("mempool snapshot corrupted")
 	}
 	count := int(binary.LittleEndian.Uint32(payload[0:4]))
-	if len(payload) != 4+count*core.TxSize {
+	if count > maxRecordBytes/core.TxSize || len(payload) != 4+count*core.TxSize {
 		return nil, errors.New("mempool snapshot length mismatch")
 	}
 	txs := make([]core.Transaction, count)

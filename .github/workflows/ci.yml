@@ -22,8 +22,10 @@ jobs:
       - name: Static analysis (go vet)
         run: go vet ./...
 
-      - name: Unit & concurrency tests with Race Detector
-        run: go test -race -count=1 -v ./...
+      - name: Unit & concurrency tests with Race Detector (10x stress on P2P, full suite)
+        run: |
+          go test -race -count=1 -v ./...
+          go test -race -count=10 ./internal/p2p ./internal/chain ./internal/consensus ./internal/state ./internal/storage ./internal/core ./internal/crypto
 
       - name: Build CLI & run 6-stage demo
         run: |
