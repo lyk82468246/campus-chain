@@ -152,6 +152,8 @@
 
 为坚持零第三方依赖，本文椭圆曲线签名采用 Go 标准库原生支持的 NIST P-256 曲线。对于交易结构，本文放弃了变长 ASN.1 DER 编码（通常为 70--72 字节），改用定长 64 字节的 $(r_{[32]} \,\|\, s_{[32]})$ 表示；整笔 \code{Transaction} 按顺序包含 \code{Type}（1B）、\code{Network}（2B）、\code{Nonce}（8B）、\code{From}/\code{To} 地址（各 20B）、\code{Value}/\code{Fee}（各 8B）、\code{Timestamp}（4B）、压缩公钥（33B）及签名（64B），严格定长为 168 字节（总长为 8 字节倍数，内存结构体不含任何指针）。区块二进制格式在 116 字节区块头之后紧跟 4 字节交易计数字段 \code{TxCount}，因此区块内第 $i$ 笔交易的字节偏移恒为 $\mathrm{offset}(i) = 120 + 168i$，无需解析状态机即可 $O(1)$ 随机索引，反序列化整块交易仅需 1 次连续切片分配。同时，签名生成与验证规范参考 BIP-62 规范与以太坊 EIP-2 共识规则，强制执行低-$S$ 约束（$1 \le s \le \lfloor N/2 \rfloor$），从而在协议验证层消除 ECDSA 签名延展性漏洞。
 
+在上述定长规范编码的约束下，系统形成了严密的“椭圆曲线—哈希—编码一致性”跨层传递链：私钥派生 33B NIST P-256 压缩公钥，经 \code{SHA256(PubKey)[0:20]} 截断为 20B 地址（对外展示为带版本字节 \code{0x1E} 与双 SHA-256 校验和的 Base58Check 编码）；交易前 104B 按小端定偏移编码并经 SHA-256 生成签名摘要，由 ECDSA 低-$S$ 签名补足为 168B 规范报文；整笔交易经双 SHA-256 得 \code{TxID}，再经域分离 Merkle 树与 256 层 CoW SMT 汇总为 \code{MerkleRoot} 与 \code{StateRoot}，连同 \code{PrevHash} 封装入 116B 区块头计算 PoW \code{BlockHash}。由于 P2P 帧传输（\code{MsgTx}/\code{MsgHeaders}/\code{MsgBlock}）、CRC32 日志落盘与共识校验全程复用同一字节序规范，各节点与 SPV 轻节点解码后均可复现一致的公钥地址绑定（\code{PubKeyToAddress(PubKey) == From}）、签名摘要与双树承诺。
+
 \subsection{SHA-256 Midstate 预计算与多核 SPMD 挖矿}
 
 基于 116 字节双分组对齐结构，PoW 引擎在搜索前仅对 Chunk~0 执行一次 SHA-256 压缩，并通过 Go 标准库 \code{crypto/sha256} 原生实现的 \code{encoding.BinaryMarshaler} 接口导出 256-bit 中间寄存器状态（Midstate）。在随后的 Nonce 穷举内层循环中，各工作线程复用本地栈上的 52 字节尾块模板与预计算 Midstate，仅需完成 Chunk~1 压缩与第二轮 32 字节摘要压缩，将每次双 SHA-256 的分组压缩次数由 3 次降至 2 次（理论单核加速比为 $3/2 = 1.50\times$），且单次哈希全程零堆分配。
@@ -434,13 +436,14 @@
 
 受限于课程实验链的定位，当前实现仍存在若干局限性：其一，账本采用账户余额与 Nonce 模型，未集成图灵完备智能合约虚拟机，且受限于纯原生转账单笔计算负载极轻，Stage~2 并行执行引擎的吞吐优势尚未完全主导端到端延迟，后续集成脚本或合约执行后其并发收益将更加显著；其二，网络通信验证均在本机多端口多进程环境下完成，未实现公网 NAT 穿透或传输层 TLS 加密。后续工作可在此定长协议基础上进一步探索基于 FPGA 的硬件卸载（如 SHA-256 Midstate 流水线与 168B 交易流式解析），以及支持多签与哈希时间锁（HTLC）的轻量级栈式脚本引擎。
 
-\section*{附录\quad 三独立进程 TCP 组网与 SPV 核验实录}
-\markboth{附录\quad 三独立进程 TCP 组网与 SPV 核验实录}{附录}
-\addcontentsline{toc}{section}{附录：三独立进程 TCP 组网与 SPV 核验实录}
+\clearpage
+\section*{附录 A\quad 三独立进程 TCP 组网与 SPV 核验实录}
+\markboth{附录}{附录}
+\addcontentsline{toc}{section}{附录 A：三独立进程 TCP 组网与 SPV 核验实录}
 
 执行 \code{scripts/run-3nodes.ps1}（Linux/macOS 对应 \code{scripts/run-3nodes.sh}）通过 \code{node --p2p --rpc --data --peer} 启动三个独立操作系统进程（独立 TCP P2P 端口 \code{:19101/:19102/:19103} 与独立存储目录），依次完成 AES-256-GCM 加密钱包创建、Midstate 挖矿、RBF 手续费替换、握手自动发现三节点全互联、致密区块广播与三节点状态同步及独立 SPV 轻节点密码学核验。实录中单块出块奖励为 50,000，Block~\#1 与 Block~\#2 的矿工收款地址均设为 Alice，故 Block~\#2 中 Alice 支付的 50 手续费作为出块奖励回流至其本人账户，最终余额恰好为 $50{,}000 \times 2 - 12{,}000 - 50 + 50 = 88{,}000$，实录输出如下：
 
-\begin{lstlisting}
+\begin{lstlisting}[aboveskip=6pt,belowskip=6pt]
 === Launching 3 Independent OS Processes (Native TCP P2P + Isolated WAL Directories) ===
 PIDs: Node1=29500 (TCP :19101) | Node2=22912 (TCP :19102) | Node3=5476 (TCP :19103)
 
@@ -473,5 +476,10 @@ Bob   on N3: {"address":"D7cShQDt9iMRQmCSQ5YiwkQ61drRtSyUJj","balance":12000,"no
 }
 [PASS] 3-Independent-Process TCP P2P + RBF + SPV Verification Complete.
 \end{lstlisting}
+
+\section*{附录 B\quad AI 辅助开发与协同说明}
+\addcontentsline{toc}{section}{附录 B：AI 辅助开发与协同说明}
+
+本项目在实现过程中将大语言模型与代码代理作为工程协同工具。系统总体架构选型、硬件友好协议约束（如 116 字节双分组对齐与定长无指针交易布局）、并行验证方案、安全威胁假设及实验评测口径均由作者主导确定；AI 工具主要辅助完成了 Go 模块代码框架编写、边界条件与模糊测试用例补全、基准测试脚本迭代以及 LaTeX 排版与交叉审校。所有代码、26 项单元测试、10 轮并发竞态检测、三节点独立进程集成脚本及微基准实验数据均由作者独立运行复现并逐项核验。
 
 \end{document}
