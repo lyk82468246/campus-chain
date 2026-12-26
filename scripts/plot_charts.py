@@ -93,11 +93,13 @@ def plot_pow(data, out_dir, png_dir=None):
              markerfacecolor="white", markeredgewidth=1.2, label="实测 SPMD")
     for c, sp in zip(cores, actual_sp):
         if c == 1:
-            xy = (6, 6)
-        elif c == 8:
-            xy = (-8, -12)
+            xy = (14, -9)
+        elif c == 2:
+            xy = (14, -9)
+        elif c == 4:
+            xy = (10, -11)
         else:
-            xy = (0, 6)
+            xy = (-8, -12)
         ax2.annotate(f"{sp:.2f}×", (c, sp), textcoords="offset points", xytext=xy,
                      ha="center", fontsize=7.4, color=C_INK)
     ax2.set_xticks(cores)
@@ -129,7 +131,7 @@ def plot_amdahl(data, out_dir, png_dir=None):
     x = np.arange(len(pts))
     w = 0.42
     ax.bar(x, sig, width=w, label="Stage 1: ECDSA 验签", color=C_STEEL, edgecolor=C_INK, linewidth=0.6)
-    ax.bar(x, exe, width=w, bottom=sig, label="Stage 2: 事务执行", color=C_OCHRE, edgecolor=C_INK, linewidth=0.6)
+    ax.bar(x, exe, width=w, bottom=sig, label="Stage 2: 交易执行", color=C_OCHRE, edgecolor=C_INK, linewidth=0.6)
     ax.bar(x, smt, width=w, bottom=sig + exe, label="Stage 3: 256层 SMT 提交", color=C_BRICK, edgecolor=C_INK, linewidth=0.6, hatch="//")
 
     for i in range(len(pts)):
@@ -186,17 +188,17 @@ def plot_three_way(data, out_dir, png_dir=None):
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.30, 2.65), gridspec_kw={"width_ratios": [1.08, 1.0]})
     x = np.arange(len(workloads))
-    bw = 0.26
+    bw = 0.25
 
     ax1.bar(x - bw, seq_tot, width=bw, label="Sequential (1核)", color=C_LIGHT, edgecolor=C_INK, linewidth=0.6)
     ax1.bar(x,      dag_tot, width=bw, label=f"Static DAG ({max_w}T)", color=C_PINE, edgecolor=C_INK, linewidth=0.6)
     ax1.bar(x + bw, stm_tot, width=bw, label=f"Block-STM ({max_w}T)", color=C_STEEL, edgecolor=C_INK, linewidth=0.6, hatch="//")
 
     for i in range(len(workloads)):
-        ax1.text(x[i] - bw, seq_tot[i] + 1.5, f"{seq_tot[i]:.1f}", ha="center", va="bottom", fontsize=7.0)
-        ax1.text(x[i] + 0.01, dag_tot[i] + 1.8, f"{dag_tot[i]:.1f}\n{dag_sp[i]:.1f}×", ha="center", va="bottom", fontsize=6.2, color=C_PINE)
-        ax1.text(x[i] + bw + 0.05, stm_tot[i] + 1.8, f"{stm_tot[i]:.1f}\n{stm_sp[i]:.1f}×", ha="center", va="bottom", fontsize=6.2, color=C_STEEL)
-    ax1.set_xlim(-0.52, len(workloads) - 0.42)
+        ax1.text(x[i] - bw, seq_tot[i] + 1.5, f"{seq_tot[i]:.1f}", ha="center", va="bottom", fontsize=6.9)
+        ax1.text(x[i] + 0.00, dag_tot[i] + 1.8, f"{dag_tot[i]:.1f}\n{dag_sp[i]:.1f}×", ha="center", va="bottom", fontsize=5.9, color=C_PINE)
+        ax1.text(x[i] + bw + 0.07, stm_tot[i] + 1.8, f"{stm_tot[i]:.1f}\n{stm_sp[i]:.1f}×", ha="center", va="bottom", fontsize=5.9, color=C_STEEL)
+    ax1.set_xlim(-0.52, len(workloads) - 0.38)
 
     ax1.set_xticks(x)
     ax1.set_xticklabels(wl_labels, fontsize=7.5)
@@ -227,7 +229,7 @@ def plot_spv(data, out_dir, png_dir=None):
     spv = data["spv"]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.30, 2.50), gridspec_kw={"width_ratios": [0.92, 1.22]})
 
-    labels1 = [f"完整链\n({spv['blocks']}块×{spv['txs_per_block']}笔)", f"SPV 区块头\n({spv['blocks']}×116B)"]
+    labels1 = [f"完整链\n({spv['blocks']}块×{spv['txs_per_block']+1}笔)", f"SPV 区块头\n({spv['blocks']}×116B)"]
     vals1 = [spv["full_chain_bytes"], spv["spv_header_bytes"]]
     ax1.bar([0, 1], vals1, width=0.46, color=[C_LIGHT, C_STEEL], edgecolor=C_INK, linewidth=0.6)
     ax1.set_yscale("log")
@@ -276,7 +278,7 @@ def plot_hardware(data, out_dir, png_dir=None):
     ax1.set_xticks(x1)
     ax1.set_xticklabels(d_labels, fontsize=7.5)
     ax1.set_ylabel("解码延迟 (μs, 对数)")
-    ax1.set_title("(a) 500交易块解码", pad=5)
+    ax1.set_title("(a) 501交易块解码", pad=5)
     ax1.set_ylim(max(5, min(d_lat) * 0.35), max(d_lat) * 8.5)
     for i, (lat, al) in enumerate(zip(d_lat, d_allocs)):
         txt = f"{lat:.0f}μs\n{al}次" if i < 2 else f"{lat:.0f}μs\n1次({d_lat[0]/lat:.0f}×)"
