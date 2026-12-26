@@ -12,6 +12,7 @@
 \setmainfont{Times New Roman}
 \setmonofont[Scale=0.93]{Consolas}
 \linespread{1.32}
+\emergencystretch=4em
 
 \ctexset{
   section = {
@@ -189,7 +190,7 @@
   \end{tabularx}
 \end{table}
 
-需要指出的是，纯 Go 实现相对手写 C/汇编仍存在少量固有开销：例如热循环内调用 \code{UnmarshalBinary} 恢复 Midstate 会引入接口分派与状态字节拷贝开销，使实测单核 Midstate 加速比为 $1.49\times$（略低于理论上限 $1.50\times$）；同时亦无法手写 AVX2 多路向量化压缩指令。然而，该方案在保持 100\% 内存安全、零外部依赖与跨平台可移植性的同时，仍获取了底层硬件亲和设计的核心收益，实现了教学可读性与系统性能的平衡。
+需要指出的是，纯 Go 实现相对手写 C/汇编仍存在少量固有开销：例如热循环内调用 \allowbreak\code{UnmarshalBinary} 恢复 Midstate 会引入接口分派与状态字节拷贝开销，使实测单核 Midstate 加速比为 $1.49\times$（略低于理论上限 $1.50\times$）；同时亦无法手写 AVX2 多路向量化压缩指令。然而，该方案在保持 100\% 内存安全、零外部依赖与跨平台可移植性的同时，仍获取了底层硬件亲和设计的核心收益，实现了教学可读性与系统性能的平衡。
 
 \section{并行区块验证流水线与安全性分析}
 
@@ -285,6 +286,7 @@
   \caption{Stage 3 Amdahl 串行 SMT 瓶颈消融（501 笔交易 / 1,000 互斥账户）}
   \label{tab:amdahl}
   \small
+  \setlength{\tabcolsep}{5pt}
   \begin{tabular}{@{}lrrrrrr@{}}
     \toprule
     \heiti 流水线配置 & \heiti 线程数 & \heiti 验签 (ms) & \heiti 执行 (ms) & \heiti SMT (ms) & \heiti 总耗时 (ms) & \heiti 加速比 \\
@@ -436,7 +438,7 @@
 \markboth{附录\quad 三独立进程 TCP 组网与 SPV 核验实录}{附录}
 \addcontentsline{toc}{section}{附录：三独立进程 TCP 组网与 SPV 核验实录}
 
-执行 \code{pwsh -File scripts/run-3nodes.ps1}（Linux/macOS 可执行等价脚本 \code{bash scripts/run-3nodes.sh}）启动三个独立操作系统进程（独立 TCP P2P 端口 \code{:19101/:19102/:19103} 与独立存储目录），依次完成 AES-256-GCM 加密钱包创建、Midstate 挖矿、RBF 手续费替换、握手自动发现三节点全互联、致密区块广播与三节点状态同步及独立 SPV 轻节点密码学核验。实录中单块出块奖励为 50,000，Block~\#1 与 Block~\#2 的矿工收款地址均设为 Alice，故 Block~\#2 中 Alice 支付的 50 手续费作为出块奖励回流至其本人账户，最终余额恰好为 $50{,}000 \times 2 - 12{,}000 - 50 + 50 = 88{,}000$，实录输出如下：
+执行 \code{scripts/run-3nodes.ps1}（Linux/macOS 对应 \code{scripts/run-3nodes.sh}）启动三个独立操作系统进程（独立 TCP P2P 端口 \code{:19101/:19102/:19103} 与独立存储目录），依次完成 AES-256-GCM 加密钱包创建、Midstate 挖矿、RBF 手续费替换、握手自动发现三节点全互联、致密区块广播与三节点状态同步及独立 SPV 轻节点密码学核验。实录中单块出块奖励为 50,000，Block~\#1 与 Block~\#2 的矿工收款地址均设为 Alice，故 Block~\#2 中 Alice 支付的 50 手续费作为出块奖励回流至其本人账户，最终余额恰好为 $50{,}000 \times 2 - 12{,}000 - 50 + 50 = 88{,}000$，实录输出如下：
 
 \begin{lstlisting}
 === Launching 3 Independent OS Processes (Native TCP P2P + Isolated WAL Directories) ===
