@@ -65,50 +65,51 @@ def generate_arch_svg(png_dir=None):
             facecolor=fc, edgecolor=ec, linewidth=lw, linestyle=ls
         )
         ax.add_patch(patch)
-        ax.text(x + w / 2, y + h - 1.5, title, ha="center", va="top",
-                fontsize=7.8, fontweight="bold", color="#111111")
-        step = (h - 5.2) / max(len(lines), 1)
+        ax.text(x + w / 2, y + h - 1.4, title, ha="center", va="top",
+                fontsize=7.6, fontweight="bold", color="#111111")
+        step = (h - 5.0) / max(len(lines), 1)
         for idx, ln in enumerate(lines):
-            ax.text(x + w / 2, y + h - 4.7 - idx * step, ln, ha="center", va="top",
-                    fontsize=6.9, color="#222222")
+            ax.text(x + w / 2, y + h - 4.5 - idx * step, ln, ha="center", va="top",
+                    fontsize=6.7, color="#222222")
 
     def arrow(x1, y1, x2, y2, both=False):
         style = "<->" if both else "->"
         ax.annotate(
             "", xy=(x2, y2), xytext=(x1, y1),
-            arrowprops=dict(arrowstyle=style, color="#222222", lw=0.85, shrinkA=1.5, shrinkB=1.5)
+            arrowprops=dict(arrowstyle=style, color="#222222", lw=0.85,
+                            mutation_scale=8.0, shrinkA=1.0, shrinkB=1.0)
         )
 
     outer = FancyBboxPatch(
-        (25.2, 0.8), 74.0, 38.4, boxstyle="round,pad=0.2,rounding_size=0.5",
+        (25.4, 0.8), 74.0, 38.4, boxstyle="round,pad=0.2,rounding_size=0.5",
         facecolor="#FAFAFA", edgecolor="#333333", linewidth=0.9, linestyle="--"
     )
     ax.add_patch(outer)
-    ax.text(26.6, 38.2, "全节点 (Full Node，纯 Go 标准库零依赖实现)",
-            fontsize=8.0, fontweight="bold", color="#111111", va="top")
+    ax.text(26.8, 38.2, "全节点 (Full Node，纯 Go 标准库零依赖实现)",
+            fontsize=7.9, fontweight="bold", color="#111111", va="top")
 
-    box(0.6, 23.0, 21.6, 13.8, "CLI 控制客户端",
+    box(0.5, 23.2, 20.6, 12.6, "CLI 控制客户端",
         ["wallet / send / mine", "status / balance / tx", "本地 HTTP JSON RPC"],
         fc="#F3F5F8")
-    box(0.6, 1.8, 21.6, 18.2, "独立 SPV 轻节点",
+    box(0.5, 1.6, 20.6, 17.2, "独立 SPV 轻节点",
         ["仅同步 116B 区块头", "校验 PoW / LWMA", "核验 Merkle / SMT", "检测伪造状态证明"],
         fc="#F3F5F8")
 
-    box(26.8, 22.8, 34.0, 12.6, "原生 TCP 二进制 P2P 层",
+    box(27.0, 23.2, 32.6, 12.4, "原生 TCP 二进制 P2P 层",
         ["Version/VerAck 对称握手发现", "Headers-First · BlockLocator", "BIP-152 致密区块 · SPV 证明响应"])
-    box(63.8, 22.8, 34.2, 12.6, "交易池与区块 DAG 账本",
+    box(65.0, 23.2, 33.0, 12.4, "交易池与区块 DAG 账本",
         ["168B 定长交易 · 费率优先与 RBF", "累计工作量最重链 (Chainwork)", "分叉重组 (Reorg) 与孤块回池"])
 
-    box(26.8, 1.6, 34.0, 17.0, "硬件友好 PoW 共识引擎",
+    box(27.0, 1.6, 32.6, 17.2, "硬件友好 PoW 共识引擎",
         ["116B 定长头 (严格 2 SHA-256 分组)", "Chunk 0 Midstate 预计算 (0 alloc)", "64B 缓存行对齐多核 SPMD 穷举", "256-bit nBits + LWMA-1 动态调难"])
-    box(63.8, 1.6, 34.2, 17.0, "四级并行区块验证流水线",
+    box(65.0, 1.6, 33.0, 17.2, "四级并行区块验证流水线",
         ["Stage 1: 多核低-S ECDSA 验签", "Stage 2: Static DAG / Block-STM", "Stage 3: 8路并行不可变 CoW SMT", "Stage 4: 节点隔离 CRC32 WAL 落盘"])
 
-    arrow(22.5, 29.8, 26.4, 29.8)
-    arrow(22.5, 11.5, 26.4, 26.0, both=True)
-    arrow(61.1, 29.1, 63.5, 29.1, both=True)
-    arrow(80.9, 22.4, 80.9, 19.0, both=True)
-    arrow(61.1, 10.1, 63.5, 10.1)
+    arrow(21.4, 29.5, 26.6, 29.5)
+    arrow(21.4, 15.0, 26.6, 26.0, both=True)
+    arrow(60.0, 29.4, 64.6, 29.4, both=True)
+    arrow(81.5, 22.8, 81.5, 19.2, both=True)
+    arrow(60.0, 10.2, 64.6, 10.2)
 
     fig.tight_layout(pad=0.08)
     fig.savefig(ARCH_SVG, format="svg", bbox_inches="tight", pad_inches=0.04)

@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:date>2026-12-26T22:12:40.273586</dc:date>
+    <dc:date>2026-12-26T22:19:43.649785</dc:date>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -30,99 +30,99 @@ z
   </g>
   <g id="axes_1">
    <g id="patch_2">
-    <path d="M 118.14 182.15 
-L 449.908 182.15 
-Q 452.168 182.15 452.168 179.875 
-L 452.168 7.885 
-Q 452.168 5.61 449.908 5.61 
-L 118.14 5.61 
-Q 115.88 5.61 115.88 7.885 
-L 115.88 179.875 
-Q 115.88 182.15 118.14 182.15 
+    <path d="M 119.044 182.15 
+L 450.812 182.15 
+Q 453.072 182.15 453.072 179.875 
+L 453.072 7.885 
+Q 453.072 5.61 450.812 5.61 
+L 119.044 5.61 
+Q 116.784 5.61 116.784 7.885 
+L 116.784 179.875 
+Q 116.784 182.15 119.044 182.15 
 z
-" clip-path="url(#pa4dae017ff)" style="fill: #fafafa; stroke-dasharray: 3.33,1.44; stroke-dashoffset: 0; stroke: #333333; stroke-width: 0.9; stroke-linejoin: miter"/>
+" clip-path="url(#pe600e8634b)" style="fill: #fafafa; stroke-dasharray: 3.33,1.44; stroke-dashoffset: 0; stroke: #333333; stroke-width: 0.9; stroke-linejoin: miter"/>
    </g>
    <g id="patch_3">
-    <path d="M 6.496 81.14 
-L 102.32 81.14 
-Q 104.128 81.14 104.128 79.32 
-L 104.128 18.35 
-Q 104.128 16.53 102.32 16.53 
-L 6.496 16.53 
-Q 4.688 16.53 4.688 18.35 
-L 4.688 79.32 
-Q 4.688 81.14 6.496 81.14 
+    <path d="M 6.044 80.23 
+L 97.348 80.23 
+Q 99.156 80.23 99.156 78.41 
+L 99.156 22.9 
+Q 99.156 21.08 97.348 21.08 
+L 6.044 21.08 
+Q 4.236 21.08 4.236 22.9 
+L 4.236 78.41 
+Q 4.236 80.23 6.044 80.23 
 z
-" clip-path="url(#pa4dae017ff)" style="fill: #f3f5f8; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
+" clip-path="url(#pe600e8634b)" style="fill: #f3f5f8; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
    </g>
    <g id="patch_4">
-    <path d="M 6.496 177.6 
-L 102.32 177.6 
-Q 104.128 177.6 104.128 175.78 
-L 104.128 94.79 
-Q 104.128 92.97 102.32 92.97 
-L 6.496 92.97 
-Q 4.688 92.97 4.688 94.79 
-L 4.688 175.78 
-Q 4.688 177.6 6.496 177.6 
+    <path d="M 6.044 178.51 
+L 97.348 178.51 
+Q 99.156 178.51 99.156 176.69 
+L 99.156 100.25 
+Q 99.156 98.43 97.348 98.43 
+L 6.044 98.43 
+Q 4.236 98.43 4.236 100.25 
+L 4.236 176.69 
+Q 4.236 178.51 6.044 178.51 
 z
-" clip-path="url(#pa4dae017ff)" style="fill: #f3f5f8; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
+" clip-path="url(#pe600e8634b)" style="fill: #f3f5f8; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
    </g>
    <g id="patch_5">
-    <path d="M 124.92 82.05 
-L 276.792 82.05 
-Q 278.6 82.05 278.6 80.23 
-L 278.6 24.72 
-Q 278.6 22.9 276.792 22.9 
-L 124.92 22.9 
-Q 123.112 22.9 123.112 24.72 
-L 123.112 80.23 
-Q 123.112 82.05 124.92 82.05 
+    <path d="M 125.824 80.23 
+L 271.368 80.23 
+Q 273.176 80.23 273.176 78.41 
+L 273.176 23.81 
+Q 273.176 21.99 271.368 21.99 
+L 125.824 21.99 
+Q 124.016 21.99 124.016 23.81 
+L 124.016 78.41 
+Q 124.016 80.23 125.824 80.23 
 z
-" clip-path="url(#pa4dae017ff)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
+" clip-path="url(#pe600e8634b)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
    </g>
    <g id="patch_6">
-    <path d="M 292.16 82.05 
-L 444.936 82.05 
-Q 446.744 82.05 446.744 80.23 
-L 446.744 24.72 
-Q 446.744 22.9 444.936 22.9 
-L 292.16 22.9 
-Q 290.352 22.9 290.352 24.72 
-L 290.352 80.23 
-Q 290.352 82.05 292.16 82.05 
+    <path d="M 297.584 80.23 
+L 444.936 80.23 
+Q 446.744 80.23 446.744 78.41 
+L 446.744 23.81 
+Q 446.744 21.99 444.936 21.99 
+L 297.584 21.99 
+Q 295.776 21.99 295.776 23.81 
+L 295.776 78.41 
+Q 295.776 80.23 297.584 80.23 
 z
-" clip-path="url(#pa4dae017ff)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
+" clip-path="url(#pe600e8634b)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
    </g>
    <g id="patch_7">
-    <path d="M 124.92 178.51 
-L 276.792 178.51 
-Q 278.6 178.51 278.6 176.69 
-L 278.6 101.16 
-Q 278.6 99.34 276.792 99.34 
-L 124.92 99.34 
-Q 123.112 99.34 123.112 101.16 
-L 123.112 176.69 
-Q 123.112 178.51 124.92 178.51 
+    <path d="M 125.824 178.51 
+L 271.368 178.51 
+Q 273.176 178.51 273.176 176.69 
+L 273.176 100.25 
+Q 273.176 98.43 271.368 98.43 
+L 125.824 98.43 
+Q 124.016 98.43 124.016 100.25 
+L 124.016 176.69 
+Q 124.016 178.51 125.824 178.51 
 z
-" clip-path="url(#pa4dae017ff)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
+" clip-path="url(#pe600e8634b)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
    </g>
    <g id="patch_8">
-    <path d="M 292.16 178.51 
+    <path d="M 297.584 178.51 
 L 444.936 178.51 
 Q 446.744 178.51 446.744 176.69 
-L 446.744 101.16 
-Q 446.744 99.34 444.936 99.34 
-L 292.16 99.34 
-Q 290.352 99.34 290.352 101.16 
-L 290.352 176.69 
-Q 290.352 178.51 292.16 178.51 
+L 446.744 100.25 
+Q 446.744 98.43 444.936 98.43 
+L 297.584 98.43 
+Q 295.776 98.43 295.776 100.25 
+L 295.776 176.69 
+Q 295.776 178.51 297.584 178.51 
 z
-" clip-path="url(#pa4dae017ff)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
+" clip-path="url(#pe600e8634b)" style="fill: #ffffff; stroke: #222222; stroke-width: 0.85; stroke-linejoin: miter"/>
    </g>
    <g id="text_1">
     <!-- 全节点 (Full Node，纯 Go 标准库零依赖实现) -->
-    <g style="fill: #111111" transform="translate(123.112 17.47625) scale(0.08 -0.08)">
+    <g style="fill: #111111" transform="translate(124.016 17.396172) scale(0.079 -0.079)">
      <defs>
       <path id="SimSun-5168" d="M 3125 4725 
 Q 2375 3475 1525 2800 
@@ -1314,7 +1314,7 @@ z
    </g>
    <g id="text_2">
     <!-- CLI 控制客户端 -->
-    <g style="fill: #111111" transform="translate(27.108 30.450156) scale(0.078 -0.078)">
+    <g style="fill: #111111" transform="translate(25.096 34.386562) scale(0.076 -0.076)">
      <defs>
       <path id="SimSun-43" d="M 1725 50 
 Q 1025 50 612 575 
@@ -1773,7 +1773,7 @@ z
    </g>
    <g id="text_3">
     <!-- wallet / send / mine -->
-    <g style="fill: #222222" transform="translate(19.908 43.811328) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(18.196 47.306797) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-77" d="M 2325 2900 
 L 3175 2900 
@@ -2108,7 +2108,7 @@ z
    </g>
    <g id="text_4">
     <!-- status / balance / tx -->
-    <g style="fill: #222222" transform="translate(18.183 56.854661) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(16.521 58.833464) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-62" d="M 875 2325 
 Q 1000 2600 1275 2762 
@@ -2266,7 +2266,7 @@ z
    </g>
    <g id="text_5">
     <!-- 本地 HTTP JSON RPC -->
-    <g style="fill: #222222" transform="translate(23.358 70.437057) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(21.546 70.883568) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-672c" d="M 3400 850 
 Q 3400 -50 3425 -525 
@@ -2632,7 +2632,7 @@ z
    </g>
    <g id="text_6">
     <!-- 独立 SPV 轻节点 -->
-    <g style="fill: #111111" transform="translate(25.158 106.890156) scale(0.078 -0.078)">
+    <g style="fill: #111111" transform="translate(23.196 111.736562) scale(0.076 -0.076)">
      <defs>
       <path id="SimSun-72ec" d="M 4375 300 
 L 5475 450 
@@ -2883,7 +2883,7 @@ z
    </g>
    <g id="text_7">
     <!-- 仅同步 116B 区块头 -->
-    <g style="fill: #222222" transform="translate(23.358 120.763437) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(21.546 125.154062) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-4ec5" d="M 2850 4300 
 Q 3050 3275 3287 2600 
@@ -3303,7 +3303,7 @@ z
    </g>
    <g id="text_8">
     <!-- 校验 PoW / LWMA -->
-    <g style="fill: #222222" transform="translate(28.533 135.470078) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(26.571 138.953047) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-6821" d="M 3500 5175 
 L 3575 5225 
@@ -3644,7 +3644,7 @@ z
    </g>
    <g id="text_9">
     <!-- 核验 Merkle / SMT -->
-    <g style="fill: #222222" transform="translate(25.083 150.311484) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(23.221 152.882891) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-6838" d="M 3625 5200 
 L 3700 5250 
@@ -3835,7 +3835,7 @@ z
    </g>
    <g id="text_10">
     <!-- 检测伪造状态证明 -->
-    <g style="fill: #222222" transform="translate(26.808 165.125937) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(24.896 166.786562) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-68c0" d="M 3725 5275 
 L 4275 4975 
@@ -4414,7 +4414,7 @@ z
    </g>
    <g id="text_11">
     <!-- 原生 TCP 二进制 P2P 层 -->
-    <g style="fill: #111111" transform="translate(157.956 36.820156) scale(0.078 -0.078)">
+    <g style="fill: #111111" transform="translate(156.796 35.296562) scale(0.076 -0.076)">
      <defs>
       <path id="SimSun-539f" d="M 1150 4325 
 Q 1150 4650 1125 5050 
@@ -4737,7 +4737,7 @@ z
    </g>
    <g id="text_12">
     <!-- Version/VerAck 对称握手发现 -->
-    <g style="fill: #222222" transform="translate(154.281 50.639531) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(153.371 48.661719) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-5bf9" d="M 400 4250 
 L 2375 4250 
@@ -5092,7 +5092,7 @@ z
    </g>
    <g id="text_13">
     <!-- Headers-First · BlockLocator -->
-    <g style="fill: #222222" transform="translate(150.831 61.350755) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(150.021 59.387786) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-2d" d="M 200 2225 
 L 200 2450 
@@ -5145,7 +5145,7 @@ z
    </g>
    <g id="text_14">
     <!-- BIP-152 致密区块 · SPV 证明响应 -->
-    <g style="fill: #222222" transform="translate(145.656 73.113151) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(144.996 71.134557) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-35" d="M 1725 2850 
 Q 2200 2850 2500 2487 
@@ -5515,7 +5515,7 @@ z
    </g>
    <g id="text_15">
     <!-- 交易池与区块 DAG 账本 -->
-    <g style="fill: #111111" transform="translate(327.598 36.850625) scale(0.078 -0.078)">
+    <g style="fill: #111111" transform="translate(331.36 35.32625) scale(0.076 -0.076)">
      <defs>
       <path id="SimSun-4ea4" d="M 2625 5175 
 L 2700 5250 
@@ -5860,7 +5860,7 @@ z
    </g>
    <g id="text_16">
     <!-- 168B 定长交易 · 费率优先与 RBF -->
-    <g style="fill: #222222" transform="translate(315.073 50.666484) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(319.335 48.687891) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-38" d="M 625 1125 
 Q 625 725 887 475 
@@ -6334,7 +6334,7 @@ z
    </g>
    <g id="text_17">
     <!-- 累计工作量最重链 (Chainwork) -->
-    <g style="fill: #222222" transform="translate(320.248 61.916771) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(324.36 59.937396) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-7d2f" d="M 1675 4725 
 L 1675 4100 
@@ -6988,7 +6988,7 @@ z
    </g>
    <g id="text_18">
     <!-- 分叉重组 (Reorg) 与孤块回池 -->
-    <g style="fill: #222222" transform="translate(321.973 73.301823) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(326.035 71.31776) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-5206" d="M 2350 5050 
 L 2850 4675 
@@ -7332,7 +7332,7 @@ z
    </g>
    <g id="text_19">
     <!-- 硬件友好 PoW 共识引擎 -->
-    <g style="fill: #111111" transform="translate(159.906 113.290625) scale(0.078 -0.078)">
+    <g style="fill: #111111" transform="translate(158.696 111.76625) scale(0.076 -0.076)">
      <defs>
       <path id="SimSun-786c" d="M 3225 3700 
 L 3225 2925 
@@ -7890,7 +7890,7 @@ z
    </g>
    <g id="text_20">
     <!-- 116B 定长头 (严格 2 SHA-256 分组) -->
-    <g style="fill: #222222" transform="translate(143.931 127.133437) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(143.321 125.154062) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-4e25" d="M 275 -575 
 Q 775 100 875 925 
@@ -8040,7 +8040,7 @@ z
    </g>
    <g id="text_21">
     <!-- Chunk 0 Midstate 预计算 (0 alloc) -->
-    <g style="fill: #222222" transform="translate(143.931 140.555937) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(143.321 139.031562) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-30" d="M 1600 4225 
 Q 1250 4225 1012 3687 
@@ -8286,7 +8286,7 @@ z
    </g>
    <g id="text_22">
     <!-- 64B 缓存行对齐多核 SPMD 穷举 -->
-    <g style="fill: #222222" transform="translate(152.556 154.005391) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(151.696 152.935234) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-34" d="M 2300 575 
 Q 2300 400 2400 325 
@@ -8784,7 +8784,7 @@ z
    </g>
    <g id="text_23">
     <!-- 256-bit nBits + LWMA-1 动态调难 -->
-    <g style="fill: #222222" transform="translate(147.381 167.320078) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(146.671 166.708047) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-2b" d="M 1525 2450 
 L 1525 3875 
@@ -9070,7 +9070,7 @@ z
    </g>
    <g id="text_24">
     <!-- 四级并行区块验证流水线 -->
-    <g style="fill: #111111" transform="translate(325.648 113.260156) scale(0.078 -0.078)">
+    <g style="fill: #111111" transform="translate(329.46 111.736562) scale(0.076 -0.076)">
      <defs>
       <path id="SimSun-56db" d="M 5525 600 
 Q 5525 350 5550 -425 
@@ -9466,7 +9466,7 @@ z
    </g>
    <g id="text_25">
     <!-- Stage 1: 多核低-S ECDSA 验签 -->
-    <g style="fill: #222222" transform="translate(320.248 127.322109) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(324.36 125.337266) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-3a" d="M 1900 2725 
 Q 1900 2575 1800 2475 
@@ -9722,7 +9722,7 @@ z
    </g>
    <g id="text_26">
     <!-- Stage 2: Static DAG / Block-STM -->
-    <g style="fill: #222222" transform="translate(315.073 140.421172) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(319.335 138.900703) scale(0.067 -0.067)">
      <use xlink:href="#SimSun-53"/>
      <use xlink:href="#SimSun-74" transform="translate(50 0)"/>
      <use xlink:href="#SimSun-61" transform="translate(100 0)"/>
@@ -9758,7 +9758,7 @@ z
    </g>
    <g id="text_27">
     <!-- Stage 3: 8路并行不可变 CoW SMT -->
-    <g style="fill: #222222" transform="translate(316.798 154.167109) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(321.01 153.092266) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-33" d="M 2800 1250 
 Q 2800 775 2450 412 
@@ -10049,7 +10049,7 @@ z
    </g>
    <g id="text_28">
     <!-- Stage 4: 节点隔离 CRC32 WAL 落盘 -->
-    <g style="fill: #222222" transform="translate(313.348 167.589609) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(317.66 166.969766) scale(0.067 -0.067)">
      <defs>
       <path id="SimSun-9694" d="M 3275 2200 
 L 3325 2275 
@@ -10471,66 +10471,66 @@ z
     </g>
    </g>
    <g id="patch_9">
-    <path d="M 106.081995 49.29 
-Q 113.394997 49.29 119.757669 49.29 
+    <path d="M 100.60933 50.655 
+Q 111.359354 50.655 121.15905 50.655 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 115.757669 47.29 
-L 119.757669 49.29 
-L 115.757669 51.29 
+    <path d="M 117.95905 49.055 
+L 121.15905 50.655 
+L 117.95905 52.255 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
    </g>
    <g id="patch_10">
-    <path d="M 105.211573 130.19126 
-Q 113.394022 99.567416 121.576472 68.943573 
+    <path d="M 100.438026 114.862522 
+Q 111.361045 91.602776 122.284063 68.343029 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 108.176336 126.843099 
-L 105.211573 130.19126 
-L 104.311902 125.810553 
+    <path d="M 103.246512 112.646128 
+L 100.438026 114.862522 
+L 100.350002 111.285897 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 118.611709 72.291733 
-L 121.576472 68.943573 
-L 122.476143 73.324279 
+    <path d="M 119.475577 70.559423 
+L 122.284063 68.343029 
+L 122.372087 71.919654 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
    </g>
    <g id="patch_11">
-    <path d="M 281.503993 52.475 
-Q 284.476113 52.475 287.448233 52.475 
+    <path d="M 276.027797 51.11 
+Q 284.474555 51.11 292.921313 51.11 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 285.503993 54.475 
-L 281.503993 52.475 
-L 285.503993 50.475 
+    <path d="M 279.227797 52.71 
+L 276.027797 51.11 
+L 279.227797 49.51 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 283.448233 50.475 
-L 287.448233 52.475 
-L 283.448233 54.475 
+    <path d="M 289.721313 49.51 
+L 292.921313 51.11 
+L 289.721313 52.71 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
    </g>
    <g id="patch_12">
-    <path d="M 368.548 85.409741 
-Q 368.548 90.696038 368.548 95.982335 
+    <path d="M 371.26 83.094084 
+Q 371.26 89.330723 371.26 95.567362 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 366.548 89.409741 
-L 368.548 85.409741 
-L 370.548 89.409741 
+    <path d="M 369.66 86.294084 
+L 371.26 83.094084 
+L 372.86 86.294084 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 370.548 91.982335 
-L 368.548 95.982335 
-L 366.548 91.982335 
+    <path d="M 372.86 92.367362 
+L 371.26 95.567362 
+L 369.66 92.367362 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
    </g>
    <g id="patch_13">
-    <path d="M 280.553664 138.925 
-Q 284.476113 138.925 287.448233 138.925 
+    <path d="M 275.077468 138.47 
+Q 284.474555 138.47 292.921313 138.47 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
-    <path d="M 283.448233 136.925 
-L 287.448233 138.925 
-L 283.448233 140.925 
+    <path d="M 289.721313 136.87 
+L 292.921313 138.47 
+L 289.721313 140.07 
 " style="fill: none; stroke: #222222; stroke-width: 0.85; stroke-linecap: round"/>
    </g>
   </g>
  </g>
  <defs>
-  <clipPath id="pa4dae017ff">
+  <clipPath id="pe600e8634b">
    <rect x="2.88" y="2.88" width="452" height="182"/>
   </clipPath>
  </defs>
