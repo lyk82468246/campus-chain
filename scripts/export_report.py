@@ -95,7 +95,7 @@ def generate_arch_svg(png_dir=None):
         fc="#F3F5F8")
 
     box(26.8, 22.8, 34.0, 12.6, "原生 TCP 二进制 P2P 层",
-        ["Version/VerAck 对称握手发现", "Headers-First · BlockLocator", "BIP-152 紧致块 · SPV 证明响应"])
+        ["Version/VerAck 对称握手发现", "Headers-First · BlockLocator", "BIP-152 致密区块 · SPV 证明响应"])
     box(63.8, 22.8, 34.2, 12.6, "交易池与区块 DAG 账本",
         ["168B 定长交易 · 费率优先与 RBF", "累计工作量最重链 (Chainwork)", "分叉重组 (Reorg) 与孤块回池"])
 

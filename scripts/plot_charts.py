@@ -165,7 +165,7 @@ def plot_amdahl(data, out_dir, png_dir=None):
 def plot_three_way(data, out_dir, png_dir=None):
     pts = data["three_way_exec"]
     workloads = ["Low (0% Disjoint)", "Medium (40% Hot-8)", "High (90% Hot-4)"]
-    wl_labels = ["低冲突\n(0% 互斥)", "中冲突\n(40% 热点-8)", "高冲突\n(90% 热点-4)"]
+    wl_labels = ["无冲突\n(账户互斥)", "中冲突\n(40% 热点-8)", "高冲突\n(90% 热点-4)"]
 
     def get_pt(wl, mode, workers):
         for p in pts:
@@ -238,8 +238,8 @@ def plot_spv(data, out_dir, png_dir=None):
     ax1.set_ylim(400, max(vals1) * 7.0)
     ax1.text(0, vals1[0] * 1.22, f"{vals1[0]:,} B\n(1.0×)", ha="center", va="bottom", fontsize=7.4)
     ratio = vals1[0] / vals1[1]
-    ax1.text(1, vals1[1] * 1.22, f"{vals1[1]:,} B\n({ratio:.1f}×, 省{spv['bandwidth_saved_pct']:.1f}%)",
-             ha="center", va="bottom", fontsize=7.3)
+    ax1.text(1, vals1[1] * 1.22, f"{vals1[1]:,} B\n(1/{ratio:.1f}, 省{spv['bandwidth_saved_pct']:.1f}%)",
+             ha="center", va="bottom", fontsize=7.2)
 
     labels2 = ["朴素256层\nSMT", "位图SMT\n存在证明", "位图SMT\n不存在证明", "Merkle\n交易证明"]
     vals2 = [spv["naive_smt_proof_bytes"], spv["compact_smt_inc_bytes"], spv["compact_smt_non_bytes"], spv["merkle_proof_bytes"]]
@@ -253,7 +253,7 @@ def plot_spv(data, out_dir, png_dir=None):
     ax2.set_title(f"(b) 密码学证明压缩 ({spv['accounts']} 账户)", pad=5)
     ax2.set_ylim(60, max(vals2) * 6.5)
     for i, v in enumerate(vals2):
-        note = f"\n({vals2[0]/v:.1f}×)" if i in (1, 2) else ""
+        note = f"\n(1/{vals2[0]/v:.1f})" if i in (1, 2) else ""
         ax2.text(i, v * 1.22, f"{v} B{note}", ha="center", va="bottom", fontsize=7.2)
 
     fig.tight_layout(pad=0.4, w_pad=1.0)
@@ -294,12 +294,12 @@ def plot_hardware(data, out_dir, png_dir=None):
     ax2.set_title("(b) 万级账户提交", pad=5)
     ax2.set_ylim(80, max(c_lat) * 8.5)
     ax2.set_xlim(-0.58, 1.72)
-    ax2.text(0, c_lat[0] * 1.22, f"{c_lat[0]:.0f}μs\n{c_kb[0]:.0f}KB", ha="center", va="bottom", fontsize=6.8)
-    ax2.text(1.03, c_lat[1] * 1.22, f"{c_lat[1]:.0f}μs ({c_lat[0]/c_lat[1]:.1f}×)\n{c_kb[1]:.1f}KB (省{c_kb[0]/c_kb[1]:.0f}×)",
-             ha="center", va="bottom", fontsize=6.4)
+    ax2.text(0, c_lat[0] * 1.22, f"{c_lat[0]:.0f}μs\n{c_kb[0]:.0f}KiB", ha="center", va="bottom", fontsize=6.6)
+    ax2.text(1.03, c_lat[1] * 1.22, f"{c_lat[1]:.0f}μs ({c_lat[0]/c_lat[1]:.1f}×)\n{c_kb[1]:.1f}KiB (1/{c_kb[0]/c_kb[1]:.0f})",
+             ha="center", va="bottom", fontsize=6.3)
 
     cmp = hw["compact_block_500tx"]
-    b_labels = ["完整块", "紧致块"]
+    b_labels = ["完整块", "致密块"]
     b_vals = [cmp["full_block_bytes"], cmp["compact_bytes"]]
     ax3.bar([0, 1], b_vals, width=0.46, color=[C_LIGHT, C_STEEL], edgecolor=C_INK, linewidth=0.6)
     ax3.set_yscale("log")
@@ -309,8 +309,8 @@ def plot_hardware(data, out_dir, png_dir=None):
     ax3.set_title("(c) BIP-152 广播", pad=5)
     ax3.set_ylim(800, max(b_vals) * 8.5)
     ax3.set_xlim(-0.58, 1.72)
-    ax3.text(0, b_vals[0] * 1.22, f"{b_vals[0]/1000:.1f}KB\n(1.0×)", ha="center", va="bottom", fontsize=6.8)
-    ax3.text(1.03, b_vals[1] * 1.22, f"{b_vals[1]/1000:.1f}KB\n({b_vals[0]/b_vals[1]:.1f}×,省{cmp['saved_pct']:.0f}%)",
+    ax3.text(0, b_vals[0] * 1.22, f"{b_vals[0]/1024:.1f}KiB\n(1.0×)", ha="center", va="bottom", fontsize=6.7)
+    ax3.text(1.03, b_vals[1] * 1.22, f"{b_vals[1]/1024:.1f}KiB\n(省{cmp['saved_pct']:.1f}%)",
              ha="center", va="bottom", fontsize=6.5)
 
     fig.tight_layout(pad=0.35, w_pad=0.85)

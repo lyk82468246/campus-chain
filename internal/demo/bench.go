@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"sync"
 	"time"
 
@@ -43,6 +42,7 @@ type PipelinePoint struct {
 	RAWAborts   int     `json:"raw_aborts"`
 	DAGWaves    int     `json:"dag_waves"`
 	DAGAvgILP   float64 `json:"dag_avg_ilp"`
+	UniqueDirty int     `json:"unique_dirty"`
 	Match       bool    `json:"state_root_match"`
 }
 
@@ -290,43 +290,111 @@ func buildWorkloadBlock(seed int64, txCount int, prof contentionProfile) (*state
 	return base, blk, nil
 }
 
-func measurePipeline(base *state.SMT, blk core.Block, workload string, mode exec.ExecMode, workers int, parSMT bool, seqMs float64, seqRoot crypto.Hash) (PipelinePoint, crypto.Hash, error) {
-	// 1 warmup + 5 measured runs, taking median by total latency to filter OS scheduler jitter.
-	if _, _, err := exec.ExecuteBlockWithOptions(base, blk, mode, workers, parSMT); err != nil {
+func measurePipeline(base *state.SMT, blk core.Block, workload string, mode exec.ExecMode, workers int, parSMT bool, fixedSigMs float64, seqMs float64, seqRoot crypto.Hash) (PipelinePoint, crypto.Hash, error) {
+	// Warmup + correctness verification through the full 4-stage pipeline.
+	_, refMetrics, err := exec.ExecuteBlockWithOptions(base, blk, mode, workers, parSMT)
+	if err != nil {
 		return PipelinePoint{}, crypto.ZeroHash, err
 	}
-	const runs = 5
-	samples := make([]exec.PipelineMetrics, 0, runs)
-	for r := 0; r < runs; r++ {
-		_, m, err := exec.ExecuteBlockWithOptions(base, blk, mode, workers, parSMT)
+
+	transfers := blk.Transactions[1:]
+	cb := blk.Transactions[0]
+
+	// Stage 1: ECDSA signature verification (averaged over multiple iterations to suppress OS jitter).
+	sigMs := fixedSigMs
+	if sigMs <= 0 {
+		sigWorkers := workers
+		if mode == exec.ModeSequential {
+			sigWorkers = 1
+		}
+		const sigIters = 15
+		_ = exec.ParallelVerifySignatures(transfers, sigWorkers)
+		t1 := time.Now()
+		for i := 0; i < sigIters; i++ {
+			if err := exec.ParallelVerifySignatures(transfers, sigWorkers); err != nil {
+				return PipelinePoint{}, crypto.ZeroHash, err
+			}
+		}
+		sigMs = float64(time.Since(t1).Microseconds()) / 1000.0 / float64(sigIters)
+	}
+
+	// Stage 2: High-resolution multi-iteration loop (eliminates Windows ~0.5 ms monotonic clock quantization).
+	const execIters = 200
+	var (
+		dirty      map[crypto.Address]state.AccountState
+		totalFees  uint64
+		rawAborts  int
+		dagWaves   int
+		dagAvgILP  float64
+	)
+	t2 := time.Now()
+	for i := 0; i < execIters; i++ {
+		switch mode {
+		case exec.ModeSequential:
+			dirty, totalFees, err = exec.ExecuteSequential(base, transfers)
+		case exec.ModeStaticDAG:
+			var ds exec.StaticDAGStats
+			dirty, totalFees, ds, err = exec.ExecuteStaticDAG(base, transfers, workers)
+			dagWaves = ds.Waves
+			dagAvgILP = ds.AverageParallelism
+		case exec.ModeBlockSTM:
+			var ss exec.BlockSTMStats
+			dirty, totalFees, ss, err = exec.ExecuteBlockSTM(base, transfers, workers)
+			rawAborts = ss.RAWAborts
+		}
 		if err != nil {
 			return PipelinePoint{}, crypto.ZeroHash, err
 		}
-		samples = append(samples, m)
 	}
-	sort.Slice(samples, func(i, j int) bool { return samples[i].Total < samples[j].Total })
-	med := samples[runs/2]
+	execMs := float64(time.Since(t2).Microseconds()) / 1000.0 / float64(execIters)
 
-	totMs := float64(med.Total.Microseconds()) / 1000.0
+	// Credit miner coinbase reward after transfers to match ExecuteBlockWithOptions exactly.
+	minerAcc, ok := dirty[cb.To]
+	if !ok {
+		minerAcc = base.Get(cb.To)
+	}
+	minerAcc.Balance += core.BlockReward + totalFees
+	dirty[cb.To] = minerAcc
+
+	// Stage 3: High-resolution multi-iteration SMT commitment (serial vs 8-way CoW parallel).
+	const smtIters = 15
+	var lastRoot crypto.Hash
+	t3 := time.Now()
+	for i := 0; i < smtIters; i++ {
+		var next *state.SMT
+		if parSMT && workers > 1 {
+			next = base.ApplyBatchCoW(dirty, workers)
+		} else {
+			next = base.ApplyBatch(dirty)
+		}
+		lastRoot = next.Root()
+	}
+	smtMs := float64(time.Since(t3).Microseconds()) / 1000.0 / float64(smtIters)
+	if lastRoot != refMetrics.StateRoot {
+		return PipelinePoint{}, crypto.ZeroHash, fmt.Errorf("benchmark state root mismatch")
+	}
+
+	totMs := sigMs + execMs + smtMs
 	if seqMs == 0 {
 		seqMs = totMs
-		seqRoot = med.StateRoot
+		seqRoot = lastRoot
 	}
 	return PipelinePoint{
 		Workload:    workload,
 		Mode:        string(mode),
 		ParallelSMT: parSMT,
 		Workers:     workers,
-		SigMs:       float64(med.SigVerify.Microseconds()) / 1000.0,
-		ExecMs:      float64(med.Execution.Microseconds()) / 1000.0,
-		SMTM:        float64(med.SMTCommit.Microseconds()) / 1000.0,
+		SigMs:       sigMs,
+		ExecMs:      execMs,
+		SMTM:        smtMs,
 		TotalMs:     totMs,
 		Speedup:     seqMs / totMs,
-		RAWAborts:   med.RAWAborts,
-		DAGWaves:    med.DAGWaves,
-		DAGAvgILP:   med.DAGAvgILP,
-		Match:       med.StateRoot == seqRoot,
-	}, med.StateRoot, nil
+		RAWAborts:   rawAborts,
+		DAGWaves:    dagWaves,
+		DAGAvgILP:   dagAvgILP,
+		UniqueDirty: len(dirty),
+		Match:       lastRoot == seqRoot,
+	}, lastRoot, nil
 }
 
 func benchThreeWayPipeline() ([]PipelinePoint, []PipelinePoint, error) {
@@ -351,33 +419,34 @@ func benchThreeWayPipeline() ([]PipelinePoint, []PipelinePoint, error) {
 		return nil, nil, err
 	}
 	var amdahl []PipelinePoint
-	pSeq, lowRoot, err := measurePipeline(lowBase, lowBlk, profiles[0].name, exec.ModeSequential, 1, false, 0, crypto.ZeroHash)
+	pSeq, lowRoot, err := measurePipeline(lowBase, lowBlk, profiles[0].name, exec.ModeSequential, 1, false, 0, 0, crypto.ZeroHash)
 	if err != nil {
 		return nil, nil, err
 	}
 	amdahl = append(amdahl, pSeq)
-	fmt.Printf("| Sequential Baseline (Serial SMT) | 1 | %.2f | %.2f | %.2f | %.2f | 1.00x |\n", pSeq.SigMs, pSeq.ExecMs, pSeq.SMTM, pSeq.TotalMs)
+	fmt.Printf("| Sequential Baseline (Serial SMT) | 1 | %.2f | %.3f | %.2f | %.2f | 1.00x |\n", pSeq.SigMs, pSeq.ExecMs, pSeq.SMTM, pSeq.TotalMs)
 
-	pSerialSMT, _, err := measurePipeline(lowBase, lowBlk, profiles[0].name, exec.ModeBlockSTM, maxC, false, pSeq.TotalMs, lowRoot)
+	pSerialSMT, _, err := measurePipeline(lowBase, lowBlk, profiles[0].name, exec.ModeBlockSTM, maxC, false, 0, pSeq.TotalMs, lowRoot)
 	if err != nil {
 		return nil, nil, err
 	}
 	amdahl = append(amdahl, pSerialSMT)
-	fmt.Printf("| Parallel Sig + Block-STM (Serial SMT) | %d | %.2f | %.2f | %.2f | %.2f | %.2fx |\n",
+	fmt.Printf("| Parallel Sig + Block-STM (Serial SMT) | %d | %.2f | %.3f | %.2f | %.2f | %.2fx |\n",
 		maxC, pSerialSMT.SigMs, pSerialSMT.ExecMs, pSerialSMT.SMTM, pSerialSMT.TotalMs, pSerialSMT.Speedup)
 
-	pParSMT, _, err := measurePipeline(lowBase, lowBlk, profiles[0].name, exec.ModeBlockSTM, maxC, true, pSeq.TotalMs, lowRoot)
+	// Hold Stage-1 SigVerify constant at pSerialSMT.SigMs to isolate the exact Stage-3 SMT ablation delta.
+	pParSMT, _, err := measurePipeline(lowBase, lowBlk, profiles[0].name, exec.ModeBlockSTM, maxC, true, pSerialSMT.SigMs, pSeq.TotalMs, lowRoot)
 	if err != nil {
 		return nil, nil, err
 	}
 	amdahl = append(amdahl, pParSMT)
-	fmt.Printf("| Parallel Sig + Block-STM + 8-Way Parallel SMT | %d | %.2f | %.2f | %.2f | %.2f | %.2fx |\n\n",
+	fmt.Printf("| Parallel Sig + Block-STM + 8-Way Parallel SMT | %d | %.2f | %.3f | %.2f | %.2f | %.2fx |\n\n",
 		maxC, pParSMT.SigMs, pParSMT.ExecMs, pParSMT.SMTM, pParSMT.TotalMs, pParSMT.Speedup)
 
 	// Experiment 2B: 3-Way Architecture Comparison (Sequential vs Static DAG vs Dynamic Block-STM)
 	fmt.Println("## Experiment 2B: 3-Way Execution Engine Comparison (Sequential vs Static DAG vs Dynamic Block-STM, 500 Txs)")
-	fmt.Println("| Workload | Engine | Workers | Sig (ms) | Exec (ms) | SMT (ms) | Total (ms) | Speedup | DAG Waves (ILP) | RAW Aborts | Match |")
-	fmt.Println("|---|---|---:|---:|---:|---:|---:|---:|---|---:|---|")
+	fmt.Println("| Workload | Engine | Workers | Sig (ms) | Exec (ms) | SMT (ms) | Total (ms) | Speedup | DAG Waves (ILP) | RAW Aborts | Dirty | Match |")
+	fmt.Println("|---|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|")
 
 	var threeWay []PipelinePoint
 	for idx, prof := range profiles {
@@ -389,20 +458,36 @@ func benchThreeWayPipeline() ([]PipelinePoint, []PipelinePoint, error) {
 			}
 		}
 
-		seqPt, seqRoot, err := measurePipeline(base, blk, prof.name, exec.ModeSequential, 1, false, 0, crypto.ZeroHash)
+		seqPt, seqRoot, err := measurePipeline(base, blk, prof.name, exec.ModeSequential, 1, false, 0, 0, crypto.ZeroHash)
 		if err != nil {
 			return nil, nil, err
 		}
 		threeWay = append(threeWay, seqPt)
-		fmt.Printf("| %s | Sequential | 1 | %.2f | %.2f | %.2f | %.2f | 1.00x | — | 0 | PASS |\n",
-			prof.name, seqPt.SigMs, seqPt.ExecMs, seqPt.SMTM, seqPt.TotalMs)
+		fmt.Printf("| %s | Sequential | 1 | %.2f | %.3f | %.2f | %.2f | 1.00x | — | 0 | %d | PASS |\n",
+			prof.name, seqPt.SigMs, seqPt.ExecMs, seqPt.SMTM, seqPt.TotalMs, seqPt.UniqueDirty)
+
+		// Pre-measure Stage-1 SigVerify once per (workload, workers) so Static DAG vs Block-STM
+		// comparisons isolate true Stage-2 execution differences without Stage-1 OS noise.
+		sigByWorkers := make(map[int]float64)
+		for _, w := range []int{2, 4, 8} {
+			if w > maxC {
+				continue
+			}
+			const sigIters = 15
+			_ = exec.ParallelVerifySignatures(blk.Transactions[1:], w)
+			ts := time.Now()
+			for i := 0; i < sigIters; i++ {
+				_ = exec.ParallelVerifySignatures(blk.Transactions[1:], w)
+			}
+			sigByWorkers[w] = float64(time.Since(ts).Microseconds()) / 1000.0 / float64(sigIters)
+		}
 
 		for _, mode := range []exec.ExecMode{exec.ModeStaticDAG, exec.ModeBlockSTM} {
 			for _, w := range []int{2, 4, 8} {
 				if w > maxC {
 					continue
 				}
-				pt, _, err := measurePipeline(base, blk, prof.name, mode, w, true, seqPt.TotalMs, seqRoot)
+				pt, _, err := measurePipeline(base, blk, prof.name, mode, w, true, sigByWorkers[w], seqPt.TotalMs, seqRoot)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -415,8 +500,8 @@ func benchThreeWayPipeline() ([]PipelinePoint, []PipelinePoint, error) {
 				if !pt.Match {
 					matchStr = "FAIL"
 				}
-				fmt.Printf("| %s | %s | %d | %.2f | %.2f | %.2f | %.2f | %.2fx | %s | %d | %s |\n",
-					prof.name, mode, w, pt.SigMs, pt.ExecMs, pt.SMTM, pt.TotalMs, pt.Speedup, waveStr, pt.RAWAborts, matchStr)
+				fmt.Printf("| %s | %s | %d | %.2f | %.3f | %.2f | %.2f | %.2fx | %s | %d | %d | %s |\n",
+					prof.name, mode, w, pt.SigMs, pt.ExecMs, pt.SMTM, pt.TotalMs, pt.Speedup, waveStr, pt.RAWAborts, pt.UniqueDirty, matchStr)
 			}
 		}
 	}
@@ -530,7 +615,7 @@ func benchHardwareFriendliness() HardwareMetrics {
 	}
 
 	fmt.Println("### 4A: 500-Tx Block Deserialization (Zero-FSM Fixed Stride vs JSON & Go Gob)")
-	fmt.Println("| Codec | Wire Size (B) | Latency (us) | Heap Alloc (KB) | Allocs/Block | Speedup vs JSON |")
+	fmt.Println("| Codec | Wire Size (B) | Latency (us) | Heap Alloc (KiB) | Allocs/Block | Speedup vs JSON |")
 	fmt.Println("|---|---:|---:|---:|---:|---:|")
 	for _, p := range decodePts {
 		fmt.Printf("| %s | %d | %.1f | %.1f | %d | %.1fx |\n",
@@ -574,7 +659,7 @@ func benchHardwareFriendliness() HardwareMetrics {
 		CoWAllocs:       cowA,
 	}
 	fmt.Println("\n### 4B: 10,000-Account World State Update (10 Dirty Accounts/Block: Full-Clone vs CoW SMT)")
-	fmt.Println("| SMT Strategy | Latency (us) | Heap Alloc (KB) | Allocs/Block | Speedup | Memory Saved |")
+	fmt.Println("| SMT Strategy | Latency (us) | Heap Alloc (KiB) | Allocs/Block | Speedup | Memory Ratio |")
 	fmt.Println("|---|---:|---:|---:|---:|---:|")
 	fmt.Printf("| Full-Tree Deep Clone + Update | %.1f | %.1f | %d | 1.0x | — |\n", cow.FullCloneUs, cow.FullCloneKB, cow.FullCloneAllocs)
 	fmt.Printf("| Immutable CoW Path-Copying SMT | %.1f | %.1f | %d | %.1fx | %.1fx |\n",
