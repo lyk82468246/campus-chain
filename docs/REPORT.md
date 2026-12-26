@@ -73,7 +73,7 @@
 
 基于 116 字节双分组对齐结构，PoW 引擎在搜索前仅对 Chunk 0 执行一次 SHA-256 压缩，并通过 Go 标准库 `crypto/sha256` 原生实现的 `encoding.BinaryMarshaler` 接口导出 256-bit 中间寄存器状态（Midstate）。在随后的 Nonce 穷举内层循环中，各工作线程复用本地栈上的 52 字节尾块模板与预计算 Midstate，仅需完成 Chunk 1 压缩与第二轮 32 字节摘要压缩，将每次双 SHA-256 的分组压缩次数由 3 次降至 2 次（理论单核加速比为 $3/2 = 1.50\times$），且单次哈希全程零堆分配。
 
-在多核并行层面，挖矿引擎采用单程序多数据（SPMD）步长交错划分策略，第 $w$ 号工作线程独立搜索 $\text{nonce} = w + k \cdot W$，并将 `nBits` 目标预先展开为 32 字节大端阈值数组，以 4 次 64-bit 无符号整数比较替代 `big.Int` 堆分配。同时，各线程的本地哈希计数结构体按 64 字节 CPU 缓存行对齐填充（`paddedCounter`），避免多核并发累加导致的 L1 缓存行伪共享（False Sharing），并每 1024 次迭代检查一次原子退出标志，以摊薄跨核同步开销。
+在多核并行层面，挖矿引擎采用单程序多数据（SPMD）步长交错划分策略，第 $w$ 号工作线程独立搜索 $\text{nonce} = w + k \cdot W$，并将 `nBits` 目标预先展开为 32 字节大端阈值数组，以 4 次 64-bit 无符号整数比较替代 `big.Int` 堆分配。同时，各线程的本地哈希计数结构体按 64 字节 CPU 缓存行对齐填充（`paddedCounter`），避免多核并发累加导致的 L1 缓存行伪共享（False Sharing），并每 1024 次迭代检查一次原子退出标志，以摊薄跨核同步开销。挖矿流程采用“持读锁构建候选块—释放链锁多核异步穷举—成块后再加锁提交”机制，确保 PoW 计算不阻塞节点 P2P 收发与本地 RPC 主服务循环。
 
 ### 2.3 LWMA 动态难度与累计工作量分叉选择
 
@@ -264,7 +264,7 @@
 
 ## 附录　三独立进程 TCP 组网与 SPV 核验实录
 
-执行 `pwsh -File scripts/run-3nodes.ps1`（Linux/macOS 可执行等价脚本 `bash scripts/run-3nodes.sh`）启动三个独立操作系统进程（独立 TCP P2P 端口 `:19101/:19102/:19103` 与独立存储目录），依次完成 AES-256-GCM 加密钱包创建、Midstate 挖矿、RBF 手续费替换、握手自动发现三节点全互联、致密区块广播与三节点状态同步及独立 SPV 轻节点密码学核验。实录中单块出块奖励为 50,000，Block #1 与 Block #2 的矿工收款地址均设为 Alice，故 Block #2 中 Alice 支付的 50 手续费作为出块奖励回流至其本人账户，最终余额恰好为 50,000 × 2 − 12,000 − 50 + 50 = 88,000，实录输出如下：
+执行 `scripts/run-3nodes.ps1`（Linux/macOS 对应 `scripts/run-3nodes.sh`）通过 `node --p2p --rpc --data --peer` 启动三个独立操作系统进程（独立 TCP P2P 端口 `:19101/:19102/:19103` 与独立存储目录），依次完成 AES-256-GCM 加密钱包创建、Midstate 挖矿、RBF 手续费替换、握手自动发现三节点全互联、致密区块广播与三节点状态同步及独立 SPV 轻节点密码学核验。实录中单块出块奖励为 50,000，Block #1 与 Block #2 的矿工收款地址均设为 Alice，故 Block #2 中 Alice 支付的 50 手续费作为出块奖励回流至其本人账户，最终余额恰好为 50,000 × 2 − 12,000 − 50 + 50 = 88,000，实录输出如下：
 
 ```text
 === Launching 3 Independent OS Processes (Native TCP P2P + Isolated WAL Directories) ===
